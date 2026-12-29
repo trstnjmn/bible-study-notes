@@ -15,6 +15,7 @@
   } from "../lib/panes.svelte";
   import {
     reading,
+    closeReader,
     readerSurfaceFor,
     readerSidebarWidthPx,
   } from "../lib/reading.svelte";
@@ -92,6 +93,13 @@
     void resizeTick;
     return surface === "sidebar" ? readerSidebarWidthPx() : 0;
   });
+
+  /** Zurück zur Liste: der Einschub sperrt den Editor nicht und bliebe sonst
+   *  über der Notizliste stehen. */
+  function closeEditor(): void {
+    if (surface === "topsheet") closeReader();
+    requestCloseCompactEditor();
+  }
 
   // --- Resize-Trenner (Task 8.1, Issue #10) --------------------------------
   // Linker Trenner: Notizliste <-> Editor (Breite aus panes.svelte.ts,
@@ -178,6 +186,7 @@
     "app-shell",
     `layout-${layout}`,
     mobile && "mobile",
+    surface === "topsheet" && "reader-top",
     collapsed && "nav-collapsed",
     notesCollapsedActive && "notes-collapsed",
     surface === "sidebar"
@@ -202,7 +211,7 @@
   {#if ui.activeArea === "notizen"}
     {#if compactBranch}
       {#if ui.compactEditorOpen}
-        <NoteEditorPane compact={true} onBack={requestCloseCompactEditor} />
+        <NoteEditorPane compact={true} onBack={closeEditor} />
       {:else}
         <NoteListPane />
       {/if}
@@ -480,5 +489,34 @@
     grid-template-areas:
       "reader editor"
       "nav nav";
+  }
+
+  /* Einschub von oben (Handys, auf Tablets wählbar): eigene Zeile über dem
+     Pane — die Notiz rückt nach unten, nichts wird verdeckt. */
+  .app-shell.mobile.reader-top[data-area="notizen"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "reader"
+      "list"
+      "nav";
+  }
+  .app-shell.mobile.reader-top[data-area="notizen"][data-compact-view="editor"] {
+    grid-template-areas:
+      "reader"
+      "editor"
+      "nav";
+  }
+  /* Handy quer mit offener Tastatur: der Rest reicht nur für Bibeltext
+     und Textzeilen — Kopfzeile, Werkzeugleiste und Navigation weichen, bis die
+     Stelle oder die Tastatur geschlossen wird. Die Werkzeugleiste läge sonst
+     über der Zeile mit dem Cursor. */
+  @media (max-height: 300px) {
+    .app-shell.mobile.reader-top[data-compact-view="editor"] :global(.editor-top),
+    .app-shell.mobile.reader-top[data-compact-view="editor"] :global(.editor-toolbar),
+    .app-shell.mobile.reader-top[data-compact-view="editor"]
+      :global([data-testid="bottom-nav"]) {
+      display: none;
+    }
   }
 </style>

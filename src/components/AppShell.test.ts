@@ -421,6 +421,35 @@ describe("Mobile Navigation (mobile-layout Task 2.1, Issues #27/#28)", () => {
   });
 });
 
+describe("Einschub von oben auf dem Handy", () => {
+  beforeEach(async () => {
+    platformKindMock.mockResolvedValue("android");
+    await initPlatform();
+  });
+  afterEach(async () => {
+    platformKindMock.mockResolvedValue("desktop");
+    await initPlatform();
+  });
+
+  it("steht über dem Editor und schließt beim Zurück zur Liste", async () => {
+    Object.defineProperty(window.screen, "width", { value: 390, configurable: true });
+    Object.defineProperty(window.screen, "height", { value: 844, configurable: true });
+    setViewport(390);
+    const id = await seedNote("Testnotiz", "Inhalt");
+    render(AppShell);
+    await fireEvent.click(screen.getByTestId(`note-card-${id}`));
+    openReference({ book: 19, chapter: 37, from: 10, to: 10 }, { source: "note" });
+    const surface = await screen.findByTestId("reader-surface");
+    expect(surface.getAttribute("data-surface")).toBe("topsheet");
+    expect(document.querySelector(".app-shell")!.classList.contains("reader-top")).toBe(true);
+    expect(screen.getByTestId("note-editor")).toBeTruthy();
+    await fireEvent.click(screen.getByTestId("editor-back"));
+    expect(reading.open).toBe(false);
+    expect(screen.queryByTestId("reader-surface")).toBeNull();
+    expect(screen.getByTestId("note-list")).toBeTruthy();
+  });
+});
+
 describe("Desktop-Toggle für die Notizspalte (mobile-layout 4.1, D4)", () => {
   it("klappt die Spalte im Header-Toggle ein und zeigt die Rail", async () => {
     setViewport(1440); // expanded (Desktop)

@@ -132,7 +132,7 @@ export interface Settings {
   fontSize: number;
   fontFamily: "system" | "sans" | "serif";
   lineSpacing: "eng" | "normal" | "weit";
-  readerOpenIn: "auto" | "sidebar" | "popup";
+  readerOpenIn: "auto" | "sidebar" | "popup" | "top";
   readerSidebarSide: "left" | "right";
   readerSidebarWidth: number;
   highlightReferences: boolean;

@@ -509,3 +509,28 @@ describe("Undo/Redo per Tastenkombination (#24)", () => {
     expect(h1.getAttribute("aria-pressed")).toBe("true");
   });
 });
+
+describe("Kapitelauswahl und fertige Bibelstellen", () => {
+  const pickerOpen = (): boolean =>
+    document.querySelector('[data-testid^="picker-"], [data-testid="reference-picker"]') !== null;
+
+  it("öffnet beim Antippen des Buchnamens einer fertigen Stelle nicht", async () => {
+    const onActivate = vi.fn();
+    render(RichTextEditor, {
+      props: { value: docWithText("Psalm 37:10 lesen"), onReferenceActivate: onActivate },
+    });
+    await vi.waitFor(() => expect(refSpans().length).toBe(1));
+    setDomSelection(screen.getByTestId("rich-editor"), 5, 5); // „Psalm|"
+    await fireEvent.click(refSpans()[0]);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(onActivate).toHaveBeenCalledTimes(1);
+    expect(pickerOpen()).toBe(false);
+  });
+
+  it("öffnet beim Tippen eines Buchnamens weiterhin", async () => {
+    render(RichTextEditor, { props: { value: docWithText("Psalm") } });
+    await waitMounted();
+    setDomSelection(screen.getByTestId("rich-editor"), 5, 5);
+    await vi.waitFor(() => expect(pickerOpen()).toBe(true));
+  });
+});

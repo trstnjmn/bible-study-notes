@@ -28,3 +28,8 @@
 
 - [ ] 7.1 Manuelle Checkliste auf dem Pixel 4a (Hoch + Quer) und Desktop: Navigation unten in beiden Ausrichtungen, Notizspalte-Verbergen bei Auswahl (Quer), Bibel vollbreit, Kapitel-Raster kompakt auf breitem und schmalem Screen, Settings-Stapelung, Desktop-Toggle; verify: alle Punkte bestanden oder als bekannte Limitation dokumentiert (Tablet-Querformat ggf. offen wie `add-android-build` 7.3)
 - [ ] 7.2 Vollständige Prüfung und Commit: vitest, `cargo test`, svelte-check grün; Commit-Nachricht auf Deutsch über `/tmp/opencode/commit-msg.txt` mit Referenz auf #27 und #28; Issues #27/#28 nach Abnahme schließen; Version bleibt 0.2.0; verify: alle Prüfungen bestanden, Issues geschlossen, Working Tree sauber
+
+## 8. Bibelstelle als Einschub von oben (Nutzer-Wunsch Dez 2026)
+
+- [x] 8.1 `isPhone()` (Displaygröße statt Fensterhöhe), Lesefläche `topsheet` mit eigener Rasterzeile, Einstellung `readerOpenIn = "top"` für Tablets, Seitenleisten-Zeilen auf Handys ausgeblendet; verify: vitest + cargo test
+- [ ] 8.2 Gerätecheck: Handy hoch + quer (Tastatur bleibt offen, Stelle bleibt sichtbar, Platz im Querformat mit Tastatur), Tablet mit allen vier Optionen

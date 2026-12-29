@@ -67,6 +67,8 @@ export interface CatalogEntry {
    * nicht gibt — die Zeile bleibt verborgen, statt einen Fehler zu zeigen.
    */
   desktopOnly?: boolean;
+  /** Wahr für Zeilen ohne Wirkung auf Handys (dort immer Einschub von oben). */
+  hiddenOnPhone?: boolean;
 }
 
 export const SETTINGS_CATALOG: CatalogEntry[] = [
@@ -120,7 +122,8 @@ export const SETTINGS_CATALOG: CatalogEntry[] = [
     key: "readerOpenIn",
     title: "Öffnen in",
     desc: "Wie Bibelstellen geöffnet werden: automatisch, Seitenleiste oder Popup.",
-    keywords: ["Öffnen", "Seitenleiste", "Popup", "Bibelstelle", "Reader", "anzeigen"],
+    keywords: ["Öffnen", "Seitenleiste", "Popup", "Einschub", "Bibelstelle", "Reader", "anzeigen"],
+    hiddenOnPhone: true,
   },
   {
     group: "bibelstellen",
@@ -128,6 +131,7 @@ export const SETTINGS_CATALOG: CatalogEntry[] = [
     title: "Position der Seitenleiste",
     desc: "Wo die Bibel-Seitenleiste erscheint: rechts oder links.",
     keywords: ["Seitenleiste", "Position", "rechts", "links", "Seite"],
+    hiddenOnPhone: true,
   },
   {
     group: "bibelstellen",
@@ -135,6 +139,7 @@ export const SETTINGS_CATALOG: CatalogEntry[] = [
     title: "Breite der Seitenleiste",
     desc: "Breite der Bibel-Seitenleiste in Pixeln (240–480).",
     keywords: ["Seitenleiste", "Breite", "Größe", "Pixel", "Schiebregler"],
+    hiddenOnPhone: true,
   },
   {
     group: "bibelstellen",
@@ -386,15 +391,18 @@ export function groupLabel(id: GroupId): string {
  * `platform` blendet Zeilen desktop-only Gruppen unter Android aus
  * (add-android-build Task 2.3) und Zeilen, die selbst `desktopOnly` sind
  * (Markdown-Export braucht den Ordner-Dialog, der unter Android fehlt).
+ * `phone` blendet die auf Handys wirkungslosen Zeilen aus.
  */
 export function searchSettings(
   query: string,
   platform: SettingsPlatform = "desktop",
+  phone = false,
 ): CatalogEntry[] {
   const q = fold(query.trim());
   if (!q) return [];
   return SETTINGS_CATALOG.filter((entry) => {
     if (platform !== "desktop" && entry.desktopOnly) return false;
+    if (phone && entry.hiddenOnPhone) return false;
     const group = SETTINGS_GROUPS.find((g) => g.id === entry.group);
     if (platform !== "desktop" && group?.desktopOnly) return false;
     const haystack = fold(

@@ -121,3 +121,13 @@ describe("fold", () => {
     expect(fold("GRÜN")).toBe("grun");
   });
 });
+
+describe("Handy: Zeilen ohne Wirkung", () => {
+  it("blendet die Seitenleisten-Zeilen nur auf Handys aus", () => {
+    const keys = ["readerOpenIn", "readerSidebarSide", "readerSidebarWidth"];
+    const tablet = searchSettings("Seitenleiste", "android").map((h) => h.key);
+    expect(tablet).toEqual(expect.arrayContaining(keys));
+    const phone = searchSettings("Seitenleiste", "android", true).map((h) => h.key);
+    for (const key of keys) expect(phone).not.toContain(key);
+  });
+});

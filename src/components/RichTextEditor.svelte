@@ -633,6 +633,13 @@
       return;
     }
     const pos = sel.from;
+    // Cursor in einer fertigen Bibelstelle (Android setzt ihn beim Antippen
+    // ans Wortende, „Psalm| 37:10"): nichts auszuwählen — der Picker läge
+    // sonst über der gerade geöffneten Lesefläche.
+    if (collectRefHits(st.doc).some((h) => h.from < pos && pos < h.to)) {
+      closePicker();
+      return;
+    }
     const scanFrom = Math.max(sel.$from.start(), pos - 40);
     const before = st.doc.textBetween(scanFrom, pos, "\n", "");
     // Trailing-Token inkl. optionalem Ordinalpräfix („1. Mos") und

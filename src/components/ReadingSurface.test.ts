@@ -21,7 +21,7 @@ import {
   type NoteRefEntry,
 } from "../lib/reading.svelte";
 import { insertBibleReference } from "../lib/noteEditor.svelte";
-import { bibleVerseText, readingStateSet } from "../lib/api";
+import { bibleVerseText, hideMobileKeyboard, readingStateSet } from "../lib/api";
 
 vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
@@ -29,6 +29,7 @@ vi.mock("../lib/api", async (importOriginal) => {
     ...actual,
     bibleVerseText: vi.fn(async () => "Synthetischer Versentext."),
     readingStateSet: vi.fn(async () => {}),
+    hideMobileKeyboard: vi.fn(async () => {}),
   };
 });
 
@@ -504,5 +505,140 @@ describe("Popup-Karte verschiebbar (Task 7.1)", () => {
     );
     const reopened = await screen.findByTestId("reader-surface");
     expect(reopened.getAttribute("style") ?? "").not.toContain("left:");
+  });
+});
+
+/** Displaygröße in CSS-Pixeln (unterscheidet Handy und Tablet). */
+function setScreen(width: number, height: number): void {
+  Object.defineProperty(window.screen, "width", { value: width, configurable: true });
+  Object.defineProperty(window.screen, "height", { value: height, configurable: true });
+  window.dispatchEvent(new Event("resize"));
+  watchLayout();
+}
+
+describe("Einschub von oben (Handy immer, Tablet wählbar)", () => {
+  const hideMock = vi.mocked(hideMobileKeyboard);
+  let input: HTMLTextAreaElement;
+
+  /** Fensterhöhe setzen: die App schrumpft über der offenen Tastatur. */
+  function setHeight(value: number): void {
+    Object.defineProperty(window, "innerHeight", { value, configurable: true, writable: true });
+  }
+
+  beforeEach(() => {
+    platformState.kind = "android";
+    setScreen(390, 844);
+    setHeight(520);
+    setViewport(390);
+    hideMock.mockClear();
+    hideMock.mockResolvedValue(undefined);
+    input = document.createElement("textarea");
+    document.body.append(input);
+  });
+  afterEach(() => {
+    input.remove();
+    setHeight(768);
+  });
+
+  it("nach der Zurück-Geste (Cursor noch im Text) bleibt die Tastatur zu", async () => {
+    setHeight(844);
+    render(ReadingSurface);
+    input.focus();
+    await fireEvent.pointerDown(input);
+    await openPsalm37();
+    expect(hideMock).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("Handy: jede gespeicherte Wahl führt zum Einschub, hoch und quer", async () => {
+    render(ReadingSurface);
+    await openPsalm37();
+    for (const mode of ["auto", "sidebar", "popup", "top"] as const) {
+      setSetting("readerOpenIn", mode);
+      for (const width of [390, 844, 1100]) {
+        setViewport(width);
+        await tick();
+        expect(surfaceKind()).toBe("topsheet");
+      }
+    }
+    expect(screen.queryByTestId("reader-scrim")).toBeNull();
+  });
+
+  it("Tablet: Seitenleiste und Popup bleiben, der Einschub ist wählbar", async () => {
+    setScreen(1280, 800);
+    setViewport(1280);
+    render(ReadingSurface);
+    await openPsalm37();
+    expect(surfaceKind()).toBe("sidebar");
+    setSetting("readerOpenIn", "popup");
+    await tick();
+    expect(surfaceKind()).toBe("popup");
+    setSetting("readerOpenIn", "top");
+    await tick();
+    expect(surfaceKind()).toBe("topsheet");
+  });
+
+  it("Desktop: „top“ verhält sich wie Automatisch", async () => {
+    platformState.kind = "desktop";
+    setViewport(1440);
+    setSetting("readerOpenIn", "top");
+    render(ReadingSurface);
+    await openPsalm37();
+    expect(surfaceKind()).toBe("sidebar");
+  });
+
+  it("beim Schreiben bleiben Fokus und Tastatur erhalten", async () => {
+    render(ReadingSurface);
+    input.focus();
+    await fireEvent.pointerDown(input);
+    await openPsalm37();
+    expect(document.activeElement).toBe(input);
+    expect(hideMock).not.toHaveBeenCalled();
+    // Antippen im Einschub: Fokuswechsel unterbunden, Klick wirkt trotzdem.
+    const next = screen.getByTestId("reader-next");
+    expect(await fireEvent.mouseDown(next)).toBe(false);
+    await fireEvent.click(next);
+    expect(reading.reference).toMatchObject({ chapter: 38 });
+    await fireEvent.click(screen.getByTestId("reader-close"));
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("war die Tastatur zu, klappt der Tap auf die Stelle sie nicht auf", async () => {
+    render(ReadingSurface);
+    await fireEvent.pointerDown(input); // noch kein Fokus
+    input.focus(); // der Tap selbst fokussiert den Editor
+    await openPsalm37();
+    expect(hideMock).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).not.toBe(input);
+    closeReader();
+    await tick();
+    await tick();
+    expect(document.activeElement).not.toBe(input);
+  });
+
+  it("Schließen holt den Fokus nicht aus einem anderen Feld zurück", async () => {
+    const title = document.createElement("input");
+    document.body.append(title);
+    render(ReadingSurface);
+    input.focus();
+    await fireEvent.pointerDown(input);
+    await openPsalm37();
+    title.focus();
+    closeReader();
+    await tick();
+    await tick();
+    expect(document.activeElement).toBe(title);
+    title.remove();
+  });
+
+  it("das Popup auf Tablets schließt die Tastatur wie bisher", async () => {
+    setScreen(800, 1280);
+    setViewport(800);
+    render(ReadingSurface);
+    input.focus();
+    await fireEvent.pointerDown(input);
+    await openPsalm37();
+    expect(surfaceKind()).toBe("popup");
+    expect(hideMock).toHaveBeenCalledTimes(1);
   });
 });

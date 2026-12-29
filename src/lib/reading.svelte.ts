@@ -14,7 +14,7 @@
 import type { ReferenceBody } from "./referenceEngine";
 import { book as bookInfo, formatReference } from "./referenceEngine";
 import { settings } from "./settings.svelte";
-import { currentLayout, type Layout } from "./layout.svelte";
+import { currentLayout, isMobile, isPhone, type Layout } from "./layout.svelte";
 
 /** Aktive Bibelstelle: Buch + Kapitel + Vers-Spanne (null = Kapitel-only). */
 export interface ReadingRef {
@@ -34,7 +34,7 @@ export interface NoteRefEntry {
 }
 
 /** Lesefläche-Arten gemäß settings.readerOpenIn × Layout (Spec §7). */
-export type ReaderSurfaceKind = "sidebar" | "popup" | "sidesheet";
+export type ReaderSurfaceKind = "sidebar" | "popup" | "sidesheet" | "topsheet";
 
 export const reading = $state({
   /** Flach offen (Surface sichtbar). */
@@ -174,9 +174,15 @@ export function chapterNavBounds(): {
 /**
  * Welche Lesefläche wählt `settings.readerOpenIn` im aktuellen Layout?
  * (Spec §7: Automatisch/Seitenleiste/Popup × compact/medium/expanded.)
+ *
+ * Handys nutzen immer den Einschub von oben — auch bei einer früher
+ * gespeicherten Seitenleisten-/Popup-Wahl. Auf Tablets ist er wählbar; auf
+ * dem Desktop gibt es ihn nicht („top" verhält sich dort wie „auto").
  */
 export function readerSurfaceFor(layout: Layout = currentLayout()): ReaderSurfaceKind {
+  if (isPhone()) return "topsheet";
   const mode = settings.readerOpenIn;
+  if (mode === "top" && isMobile()) return "topsheet";
   if (mode === "popup") return "popup";
   if (mode === "sidebar") {
     // Seitenleiste erzwingen: im Einzelpane wird daraus ein Side-Sheet.

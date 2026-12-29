@@ -40,6 +40,25 @@ export function isMobile(): boolean {
   return platform() === "android";
 }
 
+/** Kürzere Displaykante, unter der ein Android-Gerät als Handy gilt (sw600dp). */
+const PHONE_SCREEN_MAX = 600;
+
+/**
+ * Bewusst die Display- statt der Fenstergröße: die Tastatur verkleinert das
+ * Fenster, ein Tablet im Querformat würde sonst beim Tippen zum „Handy".
+ */
+function readPhoneScreen(): boolean {
+  if (typeof window === "undefined") return false;
+  return Math.min(window.screen.width, window.screen.height) < PHONE_SCREEN_MAX;
+}
+
+let phoneScreen = $state<boolean>(readPhoneScreen());
+
+/** `true` auf Android-Handys in beiden Ausrichtungen, nicht auf Tablets. */
+export function isPhone(): boolean {
+  return isMobile() && phoneScreen;
+}
+
 // --- Orientierung (landscape-Rune) -----------------------------------------
 
 const LANDSCAPE_QUERY = "(orientation: landscape)";
@@ -107,6 +126,8 @@ let attached = false;
 
 function onResize(): void {
   current = layoutForWidth(readWidth());
+  // Foldables wechseln beim Auf-/Zuklappen das aktive Display.
+  phoneScreen = readPhoneScreen();
 }
 
 /** Erst am ersten Aufruf; idempotent (Safe in tests with SSR-like env). */

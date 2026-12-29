@@ -16,8 +16,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
-const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
+import { fileURLToPath } from "node:url";
 
 /**
  * Liest die drei Versionen aus bereits eingelesenen Texten.
@@ -75,6 +74,8 @@ export function findMismatches(v) {
 
 /** CLI-Einstieg: liest die echten Dateien und meldet Abweichungen. */
 function main() {
+  // Erst hier auflösen: beim Import in Vitest ist import.meta.url keine file:-URL.
+  const ROOT = fileURLToPath(new URL("..", import.meta.url));
   const texts = {
     pkg: readFileSync(join(ROOT, "package.json"), "utf8"),
     cargo: readFileSync(join(ROOT, "src-tauri", "Cargo.toml"), "utf8"),

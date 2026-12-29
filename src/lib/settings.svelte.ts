@@ -18,7 +18,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { settingsGet, settingsSet } from "./api";
 
-export type ReaderOpenIn = "auto" | "sidebar" | "popup";
+export type ReaderOpenIn = "auto" | "sidebar" | "popup" | "top";
 export type ReaderSidebarSide = "left" | "right";
 export type InsertDefault = "reference" | "reference_quote" | "ask";
 export type QuoteStyle = "block" | "italic" | "paragraph";
@@ -173,7 +173,7 @@ function oneOf<T extends string>(v: unknown, options: readonly T[]): T | undefin
  */
 export function sanitize(input: Partial<SettingsState>): Partial<SettingsState> {
   const out: Partial<SettingsState> = {};
-  const readerOpenIn = oneOf(input.readerOpenIn, ["auto", "sidebar", "popup"] as const);
+  const readerOpenIn = oneOf(input.readerOpenIn, ["auto", "sidebar", "popup", "top"] as const);
   if (readerOpenIn) out.readerOpenIn = readerOpenIn;
   const readerSidebarSide = oneOf(input.readerSidebarSide, ["left", "right"] as const);
   if (readerSidebarSide) out.readerSidebarSide = readerSidebarSide;

@@ -154,6 +154,8 @@
 }
 /* Aktive Trefferanzeige (Suche im Editor) etwas kräftiger. */
 .ProseMirror .bible-ref-active {
+  /* Abstand beim Hinscrollen: unten liegt die Sticky-Werkzeugleiste. */
+  scroll-margin: 12px 0 76px;
   background: var(--accent-soft);
   box-shadow: 0 0 0 1px var(--accent-soft-2);
 }

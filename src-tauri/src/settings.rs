@@ -114,7 +114,8 @@ fn registry() -> BTreeMap<&'static str, SettingSpec> {
         "readerOpenIn",
         SettingSpec {
             default: "\"auto\"",
-            validate: one_of(&["auto", "sidebar", "popup"], "Öffnen in"),
+            // "top" = Einschub von oben (Android-Tablets; Handys nutzen ihn immer).
+            validate: one_of(&["auto", "sidebar", "popup", "top"], "Öffnen in"),
         },
     );
     m.insert(
@@ -516,6 +517,11 @@ mod tests {
         assert!((trigger.validate)("2").is_err());
         assert!((trigger.validate)("6").is_err());
         assert_eq!((trigger.validate)("4").unwrap(), "4");
+        let open_in = reg.get("readerOpenIn").unwrap();
+        for mode in ["auto", "sidebar", "popup", "top"] {
+            assert!((open_in.validate)(&format!("\"{mode}\"")).is_ok());
+        }
+        assert!((open_in.validate)("\"galaxy\"").is_err());
         let width = reg.get("readerSidebarWidth").unwrap();
         assert!((width.validate)("239").is_err());
         assert!((width.validate)("481").is_err());

@@ -20,6 +20,7 @@ import { initPlatform } from "./platform.svelte";
 import {
   currentLayout,
   isMobile,
+  isPhone,
   landscape,
   layoutForWidth,
   watchLandscape,
@@ -198,5 +199,49 @@ describe("landscape (mobile-layout Task 1.1)", () => {
     expect(mq.listenerCount()).toBe(0);
     mq.flip(false);
     expect(landscape()).toBe(true);
+  });
+});
+
+/** Displaygröße in CSS-Pixeln (unterscheidet Handy und Tablet). */
+function setScreen(width: number, height: number): void {
+  Object.defineProperty(window.screen, "width", { value: width, configurable: true });
+  Object.defineProperty(window.screen, "height", { value: height, configurable: true });
+  window.dispatchEvent(new Event("resize"));
+  watchLayout();
+}
+
+describe("isPhone", () => {
+  afterEach(async () => {
+    mocks.platformKind.mockResolvedValue("desktop");
+    await initPlatform();
+  });
+
+  it("erkennt Handys in beiden Ausrichtungen, Tablets nicht", async () => {
+    mocks.platformKind.mockResolvedValue("android");
+    await initPlatform();
+    setScreen(390, 844);
+    expect(isPhone()).toBe(true);
+    setScreen(844, 390);
+    expect(isPhone()).toBe(true);
+    setScreen(1280, 800);
+    expect(isPhone()).toBe(false);
+  });
+
+  it("die Tastatur macht aus einem Tablet kein Handy", async () => {
+    mocks.platformKind.mockResolvedValue("android");
+    await initPlatform();
+    setScreen(1280, 800);
+    const before = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { value: 380, configurable: true, writable: true });
+    window.dispatchEvent(new Event("resize"));
+    expect(isPhone()).toBe(false);
+    Object.defineProperty(window, "innerHeight", { value: before, configurable: true, writable: true });
+  });
+
+  it("ist auf dem Desktop nie wahr", async () => {
+    mocks.platformKind.mockResolvedValue("desktop");
+    await initPlatform();
+    setScreen(390, 844);
+    expect(isPhone()).toBe(false);
   });
 });

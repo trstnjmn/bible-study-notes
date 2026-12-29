@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { registerNavUpHandler, setActiveArea } from "../lib/state.svelte";
-  import { currentLayout } from "../lib/layout.svelte";
+  import { currentLayout, isPhone } from "../lib/layout.svelte";
   import {
     groupsBySection,
     groupLabel,
@@ -44,7 +44,7 @@
 
   const sections = $derived(groupsBySection(platform()));
   const searching = $derived(query.trim().length > 0);
-  const results = $derived(searching ? searchSettings(query, platform()) : []);
+  const results = $derived(searching ? searchSettings(query, platform(), isPhone()) : []);
 
   /** Kartenliste im Compact-Layout: Desktop-Gruppen unter Android ausblenden
    *  (add-android-build Task 2.3); dieselbe Regel wie in groupsBySection. */
@@ -97,6 +97,7 @@
     auto: "Automatisch",
     sidebar: "Seitenleiste",
     popup: "Popup",
+    top: "Einschub oben",
     left: "Links",
     right: "Rechts",
     reference: "Nur Bibelstelle",
@@ -131,7 +132,10 @@
    *  dieselbe Regel wie in searchSettings (add-android-build Task 2.3). */
   function previewEntries(group: GroupId): CatalogEntry[] {
     return SETTINGS_CATALOG.filter(
-      (e) => e.group === group && (platform() === "desktop" || !e.desktopOnly),
+      (e) =>
+        e.group === group &&
+        (platform() === "desktop" || !e.desktopOnly) &&
+        !(isPhone() && e.hiddenOnPhone),
     ).slice(0, 3);
   }
 

@@ -5,7 +5,9 @@
     setBool,
     SIDEBAR_WIDTH_MIN,
     SIDEBAR_WIDTH_MAX,
+    type ReaderOpenIn,
   } from "../lib/settings.svelte";
+  import { isMobile, isPhone } from "../lib/layout.svelte";
 
   /**
    * Gruppe „Bibelstellen“ (Task 5.3): Wie Stellen erkannt, geöffnet und
@@ -14,11 +16,14 @@
    * alle Setter wirken sofort und persistieren (settings.svelte.ts).
    */
 
-  const OPEN_IN: { id: "auto" | "sidebar" | "popup"; label: string }[] = [
+  // Den Einschub von oben gibt es nur auf Android: Handys nutzen ihn immer
+  // (die Zeilen entfallen dort), auf Tablets ist er eine weitere Wahl.
+  const openIn = $derived<{ id: ReaderOpenIn; label: string }[]>([
     { id: "auto", label: "Automatisch" },
     { id: "sidebar", label: "Seitenleiste" },
     { id: "popup", label: "Popup" },
-  ];
+    ...(isMobile() ? [{ id: "top" as const, label: "Einschub oben" }] : []),
+  ]);
 
   const SIDES: { id: "right" | "left"; label: string }[] = [
     { id: "right", label: "Rechts" },
@@ -52,13 +57,14 @@
   <div class="set-group">
     <div class="set-group-head">Anzeige</div>
 
+    {#if !isPhone()}
     <div class="set-row" data-testid="setting-row-readerOpenIn">
       <div class="set-row-main">
         <div class="set-row-title">Bibelstelle öffnen in</div>
-        <div class="set-row-desc">Automatik: Handy als Popup, Tablet quer und Desktop in der Seitenleiste.</div>
+        <div class="set-row-desc">Automatik: Desktop und Tablet quer in der Seitenleiste, sonst als Popup.</div>
       </div>
       <div class="segmented" role="radiogroup" aria-label="Bibelstelle öffnen in">
-        {#each OPEN_IN as option (option.id)}
+        {#each openIn as option (option.id)}
           <button
             type="button"
             role="radio"
@@ -119,6 +125,7 @@
       />
       <span class="slider-value" data-testid="sidebar-width-value">{settings.readerSidebarWidth} px</span>
     </div>
+    {/if}
 
     <div class="set-row" data-testid="setting-row-highlightReferences">
       <div class="set-row-main">

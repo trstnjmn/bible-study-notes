@@ -2,12 +2,14 @@
   /**
    * Lesefläche für Bibelstellen (Task 8.7, OpenSpec bible-reader §7).
    *
-   * Drei Placement-Arten gemäß `settings.readerOpenIn` × Layout
+   * Vier Placement-Arten gemäß `settings.readerOpenIn` × Layout
    * (`readerSurfaceFor`):
    * - sidebar:    Spalte im Layout (AppShell-Raster), Seite Links/Rechts
    *               konfigurierbar, begrenzte Breite, Editor bleibt bedienbar
    * - sidesheet:  Overlay-Sheet von der konfigurierten Seite (compact)
    * - popup:      Bottom-Sheet (compact) bzw. Karte (desktop)
+   * - topsheet:   Einschub von oben (Handys immer, Tablets wählbar): schiebt
+   *               die Notiz nach unten, Tastatur und Cursor bleiben
    *
    * Inhalt: Referenz, NWT-Vers-Text, Kapitel-Kontext, Position in der
    * Notiz-Referenzliste („1 von 2 Bibelstellen"), Kapitel vor/zurück,
@@ -20,16 +22,23 @@
    * Design: docs/mockups/desktop.html `.reader-pane` (Sidebar),
    * phone-reader.html `.popup-sheet` (Bottom-Sheet).
    */
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { setActiveArea } from "../lib/state.svelte";
-  import { currentLayout } from "../lib/layout.svelte";
+  import { currentLayout, isPhone } from "../lib/layout.svelte";
   import { settings } from "../lib/settings.svelte";
   import { appStatus } from "../lib/status.svelte";
   import { formatReference, type ReferenceBody } from "../lib/referenceEngine";
   import { bibleVerseText, readingStateSet } from "../lib/api";
   import { insertBibleReference } from "../lib/noteEditor.svelte";
   import ImportHint from "./ImportHint.svelte";
-  import { dismissMobileKeyboard } from "../lib/mobileKeyboard";
+  import {
+    dismissMobileKeyboard,
+    hideKeyboardKeepFocus,
+    holdKeyboardForTap,
+    isEditing,
+    isKeyboardOpen,
+    keepInputFocus,
+  } from "../lib/mobileKeyboard";
   import { platform } from "../lib/platform.svelte";
   import {
     reading,
@@ -72,12 +81,41 @@
       if (seq !== loadSeq) return;
       verseText = text;
       verseLoading = false;
+      if (revealOnLoad) {
+        // Mit dem Text wächst der Einschub: Stelle erneut sichtbar halten.
+        revealOnLoad = false;
+        void tick().then(revealActiveRef);
+      }
     });
   });
 
   // --- Fokus-Rückgabe beim Schließen ----------------------------------------
   let wasOpen = false;
   let restoreTo: HTMLElement | null = null;
+  let openedAs: typeof kind | null = null;
+  let revealOnLoad = false;
+
+  // Zustand vor dem letzten Antippen: der Tap auf eine Bibelstelle fokussiert
+  // den Editor und klappt die Tastatur auf, danach ist er nicht mehr zu erkennen.
+  let editingAtTap = true;
+  let keyboardAtTap = true;
+  onMount(() => {
+    const onPointerDown = (e: Event): void => {
+      editingAtTap = isEditing();
+      keyboardAtTap = isKeyboardOpen();
+      holdKeyboardForTap(e.target);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  });
+
+  /** Der Einschub verkleinert den Editor: angetippte Stelle sichtbar halten. */
+  function revealActiveRef(): void {
+    document
+      .querySelector(".ProseMirror .bible-ref-active")
+      ?.scrollIntoView?.({ block: "nearest" });
+  }
+
   $effect(() => {
     if (reading.open) {
       if (!wasOpen) {
@@ -86,14 +124,32 @@
           document.activeElement instanceof HTMLElement
             ? document.activeElement
             : null;
-        // Auf Mobile die Soft-Tastatur schließen, damit das Popup frei
-        // sichtbar ist (#21); `restoreTo` bleibt fürs Schließen erhalten.
-        dismissMobileKeyboard();
+        openedAs = kind;
+        if (kind === "topsheet") {
+          // Tastatur bleibt, wie sie war: offen beim Schreiben; war sie zu,
+          // soll der Tap auf die Stelle sie nicht aufklappen.
+          if (!editingAtTap) {
+            restoreTo = null;
+            dismissMobileKeyboard();
+          } else if (!keyboardAtTap) {
+            hideKeyboardKeepFocus();
+          }
+          revealOnLoad = true;
+          void tick().then(revealActiveRef);
+        } else {
+          // Auf Mobile die Soft-Tastatur schließen, damit das Popup frei
+          // sichtbar ist (#21); `restoreTo` bleibt fürs Schließen erhalten.
+          dismissMobileKeyboard();
+        }
       }
     } else if (wasOpen) {
       wasOpen = false;
       const el = restoreTo;
       restoreTo = null;
+      revealOnLoad = false;
+      // Neben dem Einschub wird weitergeschrieben: einen inzwischen anderswo
+      // liegenden Fokus (z. B. im Titel) nicht zurückholen.
+      if (openedAs === "topsheet" && document.activeElement !== document.body) return;
       queueMicrotask(() => el?.focus?.());
     }
   });
@@ -354,6 +410,60 @@
   }
 </script>
 
+{#snippet verse()}
+  <div class="rs-verse" data-testid="reader-verse">
+    {#if verseLoading}
+      <p class="rs-hint" data-testid="reader-loading">Lädt …</p>
+    {:else if verseText === null}
+      {#if !appStatus.hasBible}
+        <!-- NWT fehlt: Import-Aufforderung statt Vers-Text (Spec). -->
+        <div class="rs-import" data-testid="reader-import-prompt">
+          <p>Für den Vers-Text muss die NWT-Bibel importiert sein.</p>
+          <ImportHint kind="bible" compact />
+          <button
+            type="button"
+            class="btn btn-primary"
+            data-testid="reader-import-btn"
+            onclick={gotoImport}>NWT importieren</button
+          >
+        </div>
+      {:else if reading.reference?.from === null || reading.reference?.to === null}
+        <p class="rs-hint" data-testid="reader-no-verse">
+          Nur die Referenz steht bereit — kein Einzelvers gewählt.
+        </p>
+      {:else}
+        <p class="rs-hint" data-testid="reader-no-text">
+          Kein Vers-Text in der lokalen Bibel vorhanden.
+        </p>
+      {/if}
+    {:else}
+      <p class="rs-verse-text">
+        {#if reading.reference?.from !== null && reading.reference?.from !== undefined}
+          <span class="verse-num">{reading.reference?.from}</span>
+        {/if}{verseText}
+      </p>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet refChips()}
+  {#if reading.noteRefs.length > 0}
+    <div class="rs-divider"></div>
+    <div class="rs-subhead">Bibelstellen in dieser Notiz</div>
+    <div class="rs-inline-list">
+      {#each reading.noteRefs as nr, i (i)}
+        <button
+          type="button"
+          class={["ref-chip", i === reading.noteRefIndex ? "active" : ""]}
+          data-testid={`note-ref-chip-${i}`}
+          onclick={() => goToNoteRef(i)}
+          >{formatReference(nr.book, nr.body, settings.referenceFormat) ?? ""}</button
+        >
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet content()}
   <header
     class="rs-head"
@@ -436,55 +546,9 @@
       {/if}
     </div>
 
-    <div class="rs-verse" data-testid="reader-verse">
-      {#if verseLoading}
-        <p class="rs-hint" data-testid="reader-loading">Lädt …</p>
-      {:else if verseText === null}
-        {#if !appStatus.hasBible}
-          <!-- NWT fehlt: Import-Aufforderung statt Vers-Text (Spec). -->
-          <div class="rs-import" data-testid="reader-import-prompt">
-            <p>Für den Vers-Text muss die NWT-Bibel importiert sein.</p>
-            <ImportHint kind="bible" compact />
-            <button
-              type="button"
-              class="btn btn-primary"
-              data-testid="reader-import-btn"
-              onclick={gotoImport}>NWT importieren</button
-            >
-          </div>
-        {:else if reading.reference?.from === null || reading.reference?.to === null}
-          <p class="rs-hint" data-testid="reader-no-verse">
-            Nur die Referenz steht bereit — kein Einzelvers gewählt.
-          </p>
-        {:else}
-          <p class="rs-hint" data-testid="reader-no-text">
-            Kein Vers-Text in der lokalen Bibel vorhanden.
-          </p>
-        {/if}
-      {:else}
-        <p class="rs-verse-text">
-          {#if reading.reference?.from !== null && reading.reference?.from !== undefined}
-            <span class="verse-num">{reading.reference?.from}</span>
-          {/if}{verseText}
-        </p>
-      {/if}
-    </div>
+    {@render verse()}
 
-    {#if reading.noteRefs.length > 0}
-      <div class="rs-divider"></div>
-      <div class="rs-subhead">Bibelstellen in dieser Notiz</div>
-      <div class="rs-inline-list">
-        {#each reading.noteRefs as nr, i (i)}
-          <button
-            type="button"
-            class={["ref-chip", i === reading.noteRefIndex ? "active" : ""]}
-            data-testid={`note-ref-chip-${i}`}
-            onclick={() => goToNoteRef(i)}
-            >{formatReference(nr.book, nr.body, settings.referenceFormat) ?? ""}</button
-          >
-        {/each}
-      </div>
-    {/if}
+    {@render refChips()}
   </div>
 
   <footer class="rs-foot">
@@ -514,6 +578,82 @@
     >
       {@render content()}
     </aside>
+  {:else if kind === "topsheet"}
+    <!-- Einschub von oben (AppShell-Rasterzeile "reader"), ohne Scrim: die
+         Notiz bleibt samt Tastatur bedienbar. -->
+    <div
+      class="rs-topsheet"
+      data-testid="reader-surface"
+      data-surface="topsheet"
+      {@attach keepInputFocus}
+      onanimationend={revealActiveRef}
+    >
+      <aside class="rs rs-topsheet-panel" aria-label="Bibelstelle">
+        <header class="rs-top-head" data-testid="reader-head">
+          <div class="rs-top-ref" data-testid="reader-ref">{activeRefLabel()}</div>
+          <button
+            type="button"
+            class="rs-top-btn"
+            data-testid="reader-prev"
+            disabled={!bounds.hasPrev}
+            aria-label="Vorheriges Kapitel"
+            onclick={() => navChapter(-1)}>‹</button
+          >
+          <button
+            type="button"
+            class="rs-top-btn"
+            data-testid="reader-next"
+            disabled={!bounds.hasNext}
+            aria-label="Nächstes Kapitel"
+            onclick={() => navChapter(1)}>›</button
+          >
+          <button
+            type="button"
+            class="rs-top-btn"
+            aria-label="Schließen"
+            data-testid="reader-close"
+            onclick={closeReader}>×</button
+          >
+        </header>
+        <div class="rs-top-body">
+          {@render verse()}
+          <div class="rs-top-actions">
+            <button
+              type="button"
+              class="btn btn-primary"
+              data-testid="reader-insert-quote"
+              onclick={() => void insertQuote()}>Als Zitat einfügen</button
+            >
+            <button
+              type="button"
+              class="btn btn-outline"
+              data-testid="reader-copy"
+              onclick={() => void copyVerse()}>Kopieren</button
+            >
+            <button
+              type="button"
+              class="btn btn-outline"
+              data-testid="reader-share"
+              onclick={shareVerse}>Teilen</button
+            >
+            {#if !isPhone()}
+              <button
+                type="button"
+                class="btn btn-outline"
+                data-testid="reader-settings"
+                onclick={gotoSettings}>Einstellungen</button
+              >
+            {/if}
+          </div>
+          {@render refChips()}
+        </div>
+        {#if quoteMessage}
+          <div class="rs-toast" data-testid="reader-quote-feedback" role="status">
+            {quoteMessage}
+          </div>
+        {/if}
+      </aside>
+    </div>
   {:else if kind === "sidesheet"}
     <!-- Seitenleiste erzwingen im Einzelpane → Side-Sheet-Overlay. -->
     <div
@@ -902,6 +1042,95 @@
   .rs-sidesheet[data-side="left"] {
     left: 0;
     border-right: 1px solid var(--line);
+  }
+
+  /* --- Einschub von oben (Handy/Tablet) ------------------------------------- */
+  .rs-topsheet {
+    grid-area: reader;
+    min-width: 0;
+    position: relative;
+    z-index: 5;
+    display: grid;
+    grid-template-rows: 1fr;
+    animation: rs-slide-down 200ms ease-out;
+  }
+  /* Zeilenhöhe statt transform: die Notiz gleitet mit nach unten. */
+  @keyframes rs-slide-down {
+    from {
+      grid-template-rows: 0fr;
+    }
+    to {
+      grid-template-rows: 1fr;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rs-topsheet {
+      animation: none;
+    }
+  }
+  .rs-topsheet-panel {
+    position: relative;
+    overflow: hidden;
+    /* vh folgt der Tastatur (die WebView schrumpft); die Untergrenze hält im
+       Querformat mindestens Kopfzeile und eine Textzeile sichtbar. */
+    max-height: max(88px, min(40vh, 320px));
+    background: var(--accent-soft);
+    border-bottom: 1px solid var(--line-strong);
+  }
+  .rs-top-head {
+    display: flex;
+    align-items: center;
+    flex: none;
+    min-height: 44px;
+    padding-left: 14px;
+  }
+  .rs-top-ref {
+    flex: 1;
+    min-width: 0;
+    font-size: 1rem;
+    font-weight: 800;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rs-top-btn {
+    width: 44px;
+    height: 44px;
+    flex: none;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-size: 1.25rem;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .rs-top-btn:disabled {
+    opacity: 0.35;
+  }
+  .rs-top-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 14px 12px;
+  }
+  .rs-top-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .rs-top-actions .btn {
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 11px;
+  }
+  .rs-topsheet .ref-chip {
+    min-height: 44px;
+  }
+  .rs-topsheet .rs-toast {
+    bottom: 8px;
   }
 
   /* --- Popup: Bottom-Sheet (compact) ---------------------------------------- */
