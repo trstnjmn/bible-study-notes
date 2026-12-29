@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import RichTextEditor from "./RichTextEditor.svelte";
+import type { NoteEditorApi } from "../lib/noteEditor.svelte";
 import { resetSettings, setSetting } from "../lib/settings.svelte";
 import type { DocJSON } from "../lib/richtext";
 
@@ -532,5 +533,30 @@ describe("Kapitelauswahl und fertige Bibelstellen", () => {
     await waitMounted();
     setDomSelection(screen.getByTestId("rich-editor"), 5, 5);
     await vi.waitFor(() => expect(pickerOpen()).toBe(true));
+  });
+
+  it("bibleButton=\"phone-top\": kein Einfüge-Knopf in der Werkzeugleiste", async () => {
+    render(RichTextEditor, {
+      props: { value: docWithText("Erster Satz"), bibleButton: "phone-top" },
+    });
+    await waitMounted();
+    expect(screen.queryByTestId("insert-bible-quote")).toBeNull();
+  });
+
+  it("openPicker über die Editor-API öffnet das Phone-Drop-down (topdrop)", async () => {
+    const holder: { api: NoteEditorApi | null } = { api: null };
+    render(RichTextEditor, {
+      props: {
+        value: docWithText("Erster Satz"),
+        registerInsertApi: (a) => {
+          holder.api = a;
+        },
+      },
+    });
+    await waitMounted();
+    holder.api?.openPicker?.();
+    await vi.waitFor(() =>
+      expect(document.querySelector(".picker-card.topdrop")).toBeTruthy(),
+    );
   });
 });

@@ -626,3 +626,35 @@ describe("Notiz-Export der einzelnen Notiz (#18)", () => {
     expect(message.textContent).toContain("Word-Dokument");
   });
 });
+
+describe("Phone-Layout: „+ Bibelstelle“ fest in der Kategorienerihe", () => {
+  beforeEach(() => {
+    setBool("autosave", false);
+  });
+
+  it("zeigt den Knopf nur im compact-Layout und öffnet das Top-Drop-down", async () => {
+    const id = await seedNote("Phone", "Inhalt.");
+    selectNote(id);
+    render(NoteEditorPane, { props: { compact: true } });
+    await waitForBodyText("Inhalt.");
+
+    // Fest verankert in der Kategorienerihe (Nutzer-Screenshot Dez 2026);
+    // der Toolbar-Knopf ist im Phone-Layout ausgeblendet.
+    expect(screen.getByTestId("editor-insert-bible").textContent).toContain("Bibelstelle");
+    expect(screen.queryByTestId("insert-bible-quote")).toBeNull();
+
+    await fireEvent.click(screen.getByTestId("editor-insert-bible"));
+    await vi.waitFor(() => {
+      expect(document.querySelector(".picker-card.topdrop")).toBeTruthy();
+    });
+  });
+
+  it("blendet den Knopf im Desktop-Layout aus (Toolbar-Knopf bleibt)", async () => {
+    const id = await seedNote("Desktop", "Inhalt.");
+    selectNote(id);
+    render(NoteEditorPane);
+    await waitForBodyText("Inhalt.");
+    expect(screen.queryByTestId("editor-insert-bible")).toBeNull();
+    expect(screen.getByTestId("insert-bible-quote")).toBeTruthy();
+  });
+});

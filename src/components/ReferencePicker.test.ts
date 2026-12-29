@@ -11,8 +11,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import ReferencePicker from "./ReferencePicker.svelte";
+import { dismissMobileKeyboard } from "../lib/mobileKeyboard";
 import type { PickerSelection } from "../lib/insertion";
 import { resetSettings, setSetting } from "../lib/settings.svelte";
+
+// Tastatur-Zuklappen kontrollierbar machen (topdrop lässt es offen).
+vi.mock("../lib/mobileKeyboard", () => ({
+  dismissMobileKeyboard: vi.fn(),
+}));
 
 interface PickerProps {
   query?: string;
@@ -21,6 +27,7 @@ interface PickerProps {
   onClose?: () => void;
   onImport?: () => void;
   compact?: boolean;
+  topdrop?: boolean;
 }
 
 function renderPicker(props: PickerProps = {}) {
@@ -391,5 +398,28 @@ describe("Zurück, Abbrechen und Import-Aufforderung", () => {
       book: 19,
       body: { chapter: 1, chapterEnd: 1, verseSegments: null },
     });
+  });
+
+  it("topdrop-Variante: Drop-down von oben, Tastatur bleibt offen", async () => {
+    const dismiss = vi.mocked(dismissMobileKeyboard);
+    const onInsert = vi.fn();
+    renderPicker({ query: "ps", topdrop: true, onInsert });
+    const scrim = document.querySelector(".picker-scrim") as HTMLElement;
+    const card = document.querySelector(".picker-card") as HTMLElement;
+    expect(scrim.classList.contains("top-drop")).toBe(true);
+    expect(card.classList.contains("topdrop")).toBe(true);
+    expect(card.classList.contains("compact")).toBe(false);
+    // Dez 2026: die Soft-Tastatur darf NICHT zuklappen.
+    expect(dismiss).not.toHaveBeenCalled();
+    // Ablauf unverändert: eindeutiger Treffer → Kapitel-Raster → Einfügen.
+    await screen.findByTestId("picker-chapter-37");
+    await fireEvent.click(screen.getByTestId("picker-confirm-chapter"));
+    expect(onInsert).toHaveBeenCalledTimes(1);
+  });
+
+  it("Standard-Variante (nicht topdrop) schließt die Mobile-Tastatur", () => {
+    const dismiss = vi.mocked(dismissMobileKeyboard);
+    renderPicker();
+    expect(dismiss).toHaveBeenCalledTimes(1);
   });
 });

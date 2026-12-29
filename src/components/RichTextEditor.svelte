@@ -114,6 +114,14 @@
     registerInsertApi = undefined as
       | ((api: NoteEditorApi | null) => void)
       | undefined,
+    /**
+     * Platzierung des „+ Bibelstelle"-Knopfs: „toolbar" (Default) zeigt ihn
+     * in der Werkzeugleiste; „phone-top" blendet ihn dort aus, weil das
+     * Phone-Layout ihn fest oben in der Kategorienerihe platziert
+     * (Nutzer-Screenshot Dez 2026) und ihn über `noteEditor.api.openPicker`
+     * öffnet.
+     */
+    bibleButton = "toolbar" as "toolbar" | "phone-top",
   } = $props();
 
   let mountEl = $state<HTMLDivElement>();
@@ -171,12 +179,15 @@
   let extSearch = $state({ open: false, busy: false, error: "" });
   let extSearchBanner = $state("");
 
-  /** Offener Referenz-Picker (7.8): Trigger-Fragment + Kartenposition. */
+  /** Offener Referenz-Picker (7.8): Trigger-Fragment + Kartenposition.
+   * `topdrop`: Phone-Variante — hellgrünes Drop-down von oben statt des
+   * Bottom-Sheets (Knopf „+ Bibelstelle" oben in der Kategorienerihe). */
   let picker = $state<{
     query: string;
     trigger: { from: number; to: number } | null;
     x: number;
     y: number;
+    topdrop?: boolean;
   } | null>(null);
   /** Zuletzt weggedrücktes Trigger-Token — verhindert sofortiges Wiederauf-
    * gehen beim Weiter-/Rückertippen desselben Tokens. */
@@ -767,6 +778,16 @@
       refreshActive();
       return result;
     },
+    // Phone-Drop-down „+ Bibelstelle" (Dez 2026): Picker ohne Trigger-
+    // Fragment an der Cursor-Position öffnen; die Karte fährt als hell-
+    // grünes Drop-down von oben ein und lässt die Tastatur offen.
+    openPicker: () => {
+      if (!view) return;
+      const pos = view.state.selection.from;
+      const coords = caretCoords(pos);
+      dismissedToken = "";
+      picker = { query: "", trigger: null, x: coords.x, y: coords.y, topdrop: true };
+    },
   };
 
   // --- Tippvorschläge (Task 7.10) --------------------------------------------
@@ -1261,18 +1282,20 @@
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
     </button>
     <span class="spacer" style="flex:1"></span>
-    <button
-      type="button"
-      class="tool-btn insert-bible"
-      aria-label="Bibelstelle einfügen"
-      title="Bibelstelle einfügen"
-      data-testid="insert-bible-quote"
-      onclick={openToolbarPicker}
-    >
-      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-      <span class="insert-label insert-label-full">Bibelstelle einfügen</span>
-      <span class="insert-label insert-label-short">Bibelstelle</span>
-    </button>
+    {#if bibleButton !== "phone-top"}
+      <button
+        type="button"
+        class="tool-btn insert-bible"
+        aria-label="Bibelstelle einfügen"
+        title="Bibelstelle einfügen"
+        data-testid="insert-bible-quote"
+        onclick={openToolbarPicker}
+      >
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        <span class="insert-label insert-label-full">Bibelstelle einfügen</span>
+        <span class="insert-label insert-label-short">Bibelstelle</span>
+      </button>
+    {/if}
   </div>
   {#if pop}
     <!-- Style-/Link-Popover (Task 4.2): unter der Werkzeugleiste verankert,
@@ -1410,7 +1433,8 @@
     query={picker.query}
     x={picker.x}
     y={picker.y}
-    compact={currentLayout() === "compact"}
+    compact={currentLayout() === "compact" && !picker.topdrop}
+    topdrop={picker.topdrop ?? false}
     onClose={onPickerClose}
     onInsert={onPickerInsert}
     onImport={() => {

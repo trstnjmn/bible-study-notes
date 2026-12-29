@@ -33,7 +33,8 @@
     setNoteRefs,
     type NoteRefEntry,
   } from "../lib/reading.svelte";
-  import { setNoteEditorApi } from "../lib/noteEditor.svelte";
+  import { setNoteEditorApi, noteEditor } from "../lib/noteEditor.svelte";
+  import { keepInputFocus } from "../lib/mobileKeyboard";
   import {
     backupFlow,
     noteExportFilename,
@@ -370,6 +371,23 @@
             >
               +
             </button>
+            {#if compact}
+              <!-- „+ Bibelstelle" steht fest in der Kategorienerihe (Nutzer-
+                   Screenshot Dez 2026) und öffnet den Referenz-Picker als
+                   hellgrünes Drop-down von oben; `keepInputFocus` hält die
+                   Soft-Tastatur offen, weil der Tap dem Editor nicht den
+                   Fokus nimmt. -->
+              <button
+                type="button"
+                class="tag-pick tags-insert-bible"
+                {@attach keepInputFocus}
+                aria-label="Bibelstelle einfügen"
+                data-testid="editor-insert-bible"
+                onclick={() => noteEditor.api?.openPicker?.()}
+              >
+                + Bibelstelle
+              </button>
+            {/if}
           </div>
         {/snippet}
         {#if compact}
@@ -407,6 +425,7 @@
           onChange={onBodyChange}
           testid="editor-body"
           toolbarPlacement={compact ? "bottom" : "top"}
+          bibleButton={compact ? "phone-top" : "toolbar"}
           onReferenceActivate={onReferenceActivate}
           registerInsertApi={setNoteEditorApi}
         />
@@ -654,6 +673,21 @@
     place-items: center;
     font-size: 0.9375rem;
     line-height: 1;
+    color: var(--accent-dark);
+  }
+  /* „+ Bibelstelle" (Phone): fest in der Kategorienerihe, auffällig in
+     Akzent-Grün — hellgrüner Grund mit dunkler Schrift (Nutzer-Wunsch
+     Dez 2026). */
+  .tags-insert-bible {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent-dark);
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .tags-insert-bible:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent);
     color: var(--accent-dark);
   }
   @media (max-width: 1023px) {

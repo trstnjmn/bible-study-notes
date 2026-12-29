@@ -36,6 +36,12 @@ import {
 /** Minimal-API, das der gemountete Editor bereitstellt. */
 export interface NoteEditorApi {
   insert(target: ReferenceTarget, opts?: InsertionOptions): Promise<InsertionResult>;
+  /**
+   * Öffnet den Referenz-Picker (Buch → Kapitel → Vers) an der Cursor-
+   * Position. Optional: nicht jeder Aufrufer braucht ihn — die Phone-
+   * Werkzeugleiste („+ Bibelstelle" oben in der Kategorienerihe) nutzt ihn.
+   */
+  openPicker?(): void;
 }
 
 /** Registry — nur ein Editor kann „der Notiz-Editor" sein. */

@@ -31,6 +31,13 @@
     y = 0,
     /** Compact-Layout → Bottom Sheet statt schwebender Karte. */
     compact = false,
+    /**
+     * Phone-Dropdown (Nutzer-Wunsch Dez 2026): statt des Bottom-Sheet-Popups
+     * fährt die Karte als hellgrünes Drop-down von OBEN ein, volle Breite.
+     * Die Soft-Tastatur BLEIBT offen (kein `dismissMobileKeyboard`); ein Tap
+     * auf den leicht abgedunkelten Bereich außerhalb der Karte schließt.
+     */
+    topdrop = false,
     /** Versanzahl-Lader (Test-Injektion; Standard: Tauri-Befehl). */
     verseCountLoader = bibleChapterVerseCount,
     onClose,
@@ -145,9 +152,11 @@
   }
 
   // Beim Öffnen die Soft-Tastatur schließen, damit der Picker auf Mobile
-  // nicht hinter der Tastatur verschwindet (#21).
+  // nicht hinter der Tastatur verschwindet (#21). Ausnahme `topdrop`: das
+  // Phone-Dropdown fährt oben ein und lässt die Tastatur bewusst offen
+  // (Nutzer-Wunsch Dez 2026 — „die Tastatur soll bleiben").
   onMount(() => {
-    dismissMobileKeyboard();
+    if (!topdrop) dismissMobileKeyboard();
   });
 
   // Versanzahl des offenen Kapitels laden (Cache; ohne NWT → Import-Prompt).
@@ -248,7 +257,7 @@
 
   // Kartenposition (desktop): nahe dem Cursor, im Viewport gehalten.
   const cardStyle = $derived.by(() => {
-    if (compact) return "";
+    if (compact || topdrop) return "";
     const w = 320;
     const left = Math.min(Math.max(x - w / 2, 8), Math.max(window.innerWidth - w - 8, 8));
     const top = Math.min(Math.max(y + 10, 8), Math.max(window.innerHeight - 380, 8));
@@ -270,13 +279,13 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class={["picker-scrim", compact && "bottom-sheet"]}
+  class={["picker-scrim", compact && "bottom-sheet", topdrop && "top-drop"]}
   onclick={(e) => {
     if (e.target === e.currentTarget) dismiss();
   }}
 >
   <div
-    class={["picker-card", compact && "compact"]}
+    class={["picker-card", compact && "compact", topdrop && "topdrop"]}
     style={cardStyle}
     role="dialog"
     aria-modal="false"
@@ -495,6 +504,14 @@
     display: flex;
     align-items: flex-end;
   }
+  /* Phone-Drop-down (Dez 2026): Karte fährt hellgrün von oben ein,
+     volle Breite, unter der App-Leiste; kein dunkles Sheet, damit der
+     Eindruck eines Drop-downs bleibt. Klick außerhalb schließt. */
+  .picker-scrim.top-drop {
+    background: rgba(24, 31, 26, 0.2);
+    display: flex;
+    align-items: flex-start;
+  }
   .picker-card {
     position: fixed;
     max-height: min(480px, 78vh);
@@ -511,6 +528,16 @@
     width: 100%;
     max-height: 72vh;
     border-radius: 14px 14px 0 0;
+  }
+  /* Phone-Drop-down: hellgrüne Karte (Akzent-Weich, Nutzer-Wunsch
+     Dez 2026), oben am Viewport-Rand, unten abgerundet. */
+  .picker-card.topdrop {
+    position: static;
+    width: 100%;
+    max-height: min(560px, 72vh);
+    border-radius: 0 0 14px 14px;
+    border-top: 0;
+    background: var(--accent-soft);
   }
   .picker-head {
     display: flex;
