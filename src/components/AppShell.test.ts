@@ -355,6 +355,37 @@ describe("Mobile Navigation (mobile-layout Task 2.1, Issues #27/#28)", () => {
     expect(screen.queryByTestId("bottom-nav")).toBeNull();
   });
 
+  it("blendet die untere Leiste bei offener Tastatur aus und holt sie zurück", async () => {
+    // Tastatur offen = Viewport schrumpft deutlich unter die Displayhöhe
+    // (`isKeyboardOpen`); jsdom: screen.height bleibt 768.
+    platformKindMock.mockResolvedValue("android");
+    await initPlatform();
+    setViewport(390);
+    Object.defineProperty(window, "innerHeight", {
+      value: 400,
+      configurable: true,
+      writable: true,
+    });
+    render(AppShell);
+    window.dispatchEvent(new Event("resize"));
+    const shell = document.querySelector(".app-shell")!;
+    await vi.waitFor(() => expect(shell.classList.contains("keyboard-open")).toBe(true));
+    // Ausgeblendet wird per CSS-Regel (jsdom wendet Styles nicht an).
+    expectDeclarations(
+      appShellSrc,
+      '.app-shell.mobile.keyboard-open :global([data-testid="bottom-nav"])',
+      ["display: none"],
+    );
+    // Tastatur zu: Leiste kommt zurück.
+    Object.defineProperty(window, "innerHeight", {
+      value: 768,
+      configurable: true,
+      writable: true,
+    });
+    window.dispatchEvent(new Event("resize"));
+    await vi.waitFor(() => expect(shell.classList.contains("keyboard-open")).toBe(false));
+  });
+
   it("setzt die Mobil-Gitter-CSS die Leiste unten an (beide Ausrichtungen)", () => {
     // jsdom kann keine Platzierung prüfen; die Deklarationsblöcke werden
     // Quelle-nah geprüft (Muster der CSS-Tests oben in diesem File).

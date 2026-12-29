@@ -21,6 +21,17 @@ export function blurActiveInput(): void {
   }
 }
 
+/**
+ * Ist die Soft-Tastatur sichtbar? Der Fokus allein verrät es nicht: die
+ * Zurück-Geste klappt sie zu, der Cursor bleibt im Feld. Die App läuft
+ * bildschirmfüllend und schrumpft über der Tastatur (MainActivity), deshalb
+ * genügt der Vergleich mit der Displayhöhe; 120 px liegen über den
+ * Systemleisten und unter jeder Tastatur.
+ */
+export function isKeyboardOpen(): boolean {
+  return window.innerHeight < window.screen.height - 120;
+}
+
 export function dismissMobileKeyboard(): void {
   if (platform() === "desktop") return;
   blurActiveInput();

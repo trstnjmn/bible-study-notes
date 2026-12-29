@@ -7,6 +7,7 @@
     toggleNotesCollapsed,
   } from "../lib/state.svelte";
   import { currentLayout, isMobile, watchLayout } from "../lib/layout.svelte";
+  import { isKeyboardOpen } from "../lib/mobileKeyboard";
   import { initSidebar, sidebarCollapsed } from "../lib/sidebar.svelte";
   import {
     initPanes,
@@ -77,6 +78,21 @@
     };
     window.addEventListener("resize", bump);
     return () => window.removeEventListener("resize", bump);
+  });
+
+  // Offene Soft-Tastatur (Nutzer-Wunsch Dez 2026): die untere Navigations-
+  // leiste sitzt dann direkt über der Tastatur und verdeckt Inhalt, ohne
+  // erreichbar zu sein — sie wird ausgeblendet und kommt mit der Tastatur
+  // wieder. Erkennung über die Viewport-Schrumpfung (`isKeyboardOpen`);
+  // greift nur auf Android (`mobile`), ein schmales Desktop-Fenster hat
+  // keine Tastatur.
+  let keyboardOpen = $state(false);
+  onMount(() => {
+    const onResize = (): void => {
+      keyboardOpen = isKeyboardOpen();
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
   });
 
   // Die Lesefläche gibt es nur im Notizen-Bereich (Task 7.2, Issue #7):
@@ -178,6 +194,7 @@
     "app-shell",
     `layout-${layout}`,
     mobile && "mobile",
+    mobile && keyboardOpen && "keyboard-open",
     collapsed && "nav-collapsed",
     notesCollapsedActive && "notes-collapsed",
     surface === "sidebar"
@@ -480,5 +497,11 @@
     grid-template-areas:
       "reader editor"
       "nav nav";
+  }
+  /* Offene Soft-Tastatur (Nutzer-Wunsch Dez 2026): die untere Leiste sitzt
+     dann direkt über der Tastatur und wird ausgeblendet; mit der Tastatur
+     kommt sie über das `resize`-Signal wieder. */
+  .app-shell.mobile.keyboard-open :global([data-testid="bottom-nav"]) {
+    display: none;
   }
 </style>
