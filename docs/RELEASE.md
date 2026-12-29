@@ -174,7 +174,9 @@ Icon-Änderung die fünf `mipmap-*`-Ordner, `mipmap-anydpi-v26/` und
 
 Der Job `windows` baut auf `windows-latest` den NSIS-Installer (x64), der
 Job `macos` auf `macos-latest` die `.app`/`.dmg`-Pakete für **beide**
-Architekturen (`aarch64-apple-darwin`, `x86_64-apple-darwin`). Beide
+Architekturen (`aarch64-apple-darwin`, `x86_64-apple-darwin`) — in zwei
+getrennten Build-Schritten, denn `tauri build --target` akzeptiert pro
+Aufruf nur ein Triple. Beide
 signieren ihre Update-Artefakte mit demselben Tauri-Schlüsselpaar wie
 Linux (`.sig`-Dateien liegen neben den Artefakten); `latest.json`
 übernimmt der Merge-Job `updater-json` (siehe Überblick), damit der

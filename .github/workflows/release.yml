@@ -198,7 +198,12 @@ jobs:
       - name: Abhängigkeiten installieren
         run: npm ci
 
-      - name: .app/.dmg bauen und anhängen
+      # `tauri build --target` akzeptiert pro Aufruf NUR EIN Triple
+      # (im CLI `Option<String>`; Mehrfachangaben überschreiben sich, ein
+      # zweites Triple ohne Flag ist ein "unexpected argument"). Deshalb
+      # ein Build-Schritt pro Architektur — so besitzt jede Architektur auch
+      # eigene Artefakte samt `.sig`, die der updater-json-Merge braucht.
+      - name: .app/.dmg bauen (aarch64) und anhängen
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -210,10 +215,21 @@ jobs:
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: false
-          # Targets Leerzeichen-getrennt übergeben — tauri-action splittet
-          # `args` an Leerzeichen, ein kommagetrennter Triple-String wird
-          # als EIN Target interpretiert ("Invalid target triple").
-          args: --target aarch64-apple-darwin x86_64-apple-darwin --bundles app,dmg
+          args: --target aarch64-apple-darwin --bundles app,dmg
+
+      - name: .app/.dmg bauen (x86_64) und anhängen
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "Bible Study Notes ${{ github.ref_name }}"
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: false
+          args: --target x86_64-apple-darwin --bundles app,dmg
 
   android:
     name: Android-APKs bauen und anhängen
