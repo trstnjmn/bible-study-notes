@@ -9,24 +9,27 @@
 # gebaut und nichts veröffentlicht. Danach baut tauri-action das
 # Linux-x64-AppImage und veröffentlicht die GitHub-Release.
 #
-# Die Jobs `windows`, `macos`, `android` und `ios` laufen NACH `release`
-# (damit die Release existiert) und hängen ihre Artefakte an dieselbe
-# Release:
+# Die Jobs `windows`, `android` und `ios` laufen NACH `release` (damit die
+# Release existiert) und hängen ihre Artefakte an dieselbe Release:
 #   - windows: NSIS-Installer (x64)
-#   - macos:   .app + .dmg für aarch64 und x86_64
 #   - android: Universal-Release-APK (aarch64, armv7)
-#   - ios:     unsignierter iOS-Build — das Xcode-Projekt wird im Runner
-#              per `tauri ios init` erzeugt (das CLI-Kommando `tauri ios`
-#              ist nur auf macOS-HOSTS verfügbar), gebaut wird ohne
-#              Apple-Signierung; die Installation auf echten Geräten
-#              erfordert später das erneute Signieren (Xcode/Sideloading).
+#   - ios:     unsignierter iOS-Build für iPhone und iPad — das
+#              Xcode-Projekt wird im Runner per `tauri ios init` erzeugt
+#              (das CLI-Kommando `tauri ios` ist nur auf macOS-HOSTS
+#              verfügbar), gebaut wird ohne Apple-Signierung; die
+#              Installation auf echten Geräten erfordert später das erneute
+#              Signieren (Xcode/Sideloading).
+#
+# Der macOS-Desktop-Job ist vorerst pausiert (GitHub-macOS-arm64-Runner
+# waren wiederholt nicht zu bekommen) — für Apple baut die Pipeline nur iOS.
 #
 # `latest.json` erzeugt KEINER der tauri-Action-Jobs (includeUpdaterJson:
 # false), weil jeder Job nur seine eigenen Artefakte kennt — sonst
 # überschriebe sich die Datei pro Job. Stattdessen sammelt der Job
 # `updater-json` die signierten Desktop-Artefakte aus der Release und baut
-# daraus einmal die vollständige Plattform-Map (scripts/updater-json.mjs):
-# Linux, Windows und macOS empfangen so alle automatische Updates.
+# daraus einmal die Plattform-Map (scripts/updater-json.mjs): Linux und
+# Windows empfangen so automatische Updates; macOS wird ergänzt, sobald der
+# Desktop-Job wieder läuft.
 #
 # Secrets (nur hier abgelegt, niemals im Repo — siehe docs/RELEASE.md):
 #   TAURI_SIGNING_PRIVATE_KEY           Inhalt der privaten Signierdatei
@@ -123,9 +126,8 @@ jobs:
           releaseName: "Bible Study Notes ${{ github.ref_name }}"
           releaseBody: |
             Persönliche Bibel-Notizen-App für Linux (AppImage, x64),
-            Windows (NSIS-Installer, x64), macOS (.app/.dmg für Apple
-            Silicon und Intel), Android (APK für aarch64 und armv7) und
-            iOS (unsignierter Build).
+            Windows (NSIS-Installer, x64), Android (APK für aarch64 und
+            armv7) und iOS (unsignierter Build für iPhone und iPad).
 
             Kein offizielles Release eines Verlags und keine Verbindung zu
             einem Verlag oder einer Organisation — ein unabhängiges,
@@ -133,10 +135,10 @@ jobs:
             lokal auf dem Gerät; keine Telemetrie, keine gebündelten
             Publications-Inhalte.
 
-            Enthalten: AppImage, Windows-Installer, macOS-Pakete,
-            Android-APK, iOS-Build (unsigniert) sowie `latest.json` mit
-            den Signaturen für den automatischen Update-Check der
-            Desktop-Apps (Linux, Windows, macOS).
+            Enthalten: AppImage, Windows-Installer, Android-APK,
+            iOS-Build (unsigniert) sowie `latest.json` mit den Signaturen
+            für den automatischen Update-Check der Desktop-Apps (Linux,
+            Windows).
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: false
@@ -176,60 +178,13 @@ jobs:
           includeUpdaterJson: false
           args: --bundles nsis
 
-  macos:
-    name: macOS-Pakete bauen (aarch64 + x86_64)
-    needs: release
-    runs-on: macos-latest
-    steps:
-      - name: Code auschecken
-        uses: actions/checkout@v5
-
-      - name: Node einrichten
-        uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Rust einrichten
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-
-      - name: Abhängigkeiten installieren
-        run: npm ci
-
-      # `tauri build --target` akzeptiert pro Aufruf NUR EIN Triple
-      # (im CLI `Option<String>`; Mehrfachangaben überschreiben sich, ein
-      # zweites Triple ohne Flag ist ein "unexpected argument"). Deshalb
-      # ein Build-Schritt pro Architektur — so besitzt jede Architektur auch
-      # eigene Artefakte samt `.sig`, die der updater-json-Merge braucht.
-      - name: .app/.dmg bauen (aarch64) und anhängen
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "Bible Study Notes ${{ github.ref_name }}"
-          releaseDraft: false
-          prerelease: false
-          includeUpdaterJson: false
-          args: --target aarch64-apple-darwin --bundles app,dmg
-
-      - name: .app/.dmg bauen (x86_64) und anhängen
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "Bible Study Notes ${{ github.ref_name }}"
-          releaseDraft: false
-          prerelease: false
-          includeUpdaterJson: false
-          args: --target x86_64-apple-darwin --bundles app,dmg
+  # macOS-Desktop-Build (aarch64 + x86_64) ist vorerst Pausiert: die
+  # GitHub-macOS-arm64-Runner waren wiederholt nicht zu bekommen ("job was
+  # not acquired by Runner … capacity constraints"). Für Apple baut die
+  # Pipeline derzeit nur iOS (iPhone/iPad). Wiederaufnahme: Job `macos` aus
+  # docs/RELEASE.md-Verlauf übernehmen, `ios` und `updater-json` wieder auf
+  # `macos` needschen — ein Build-Schritt pro Architektur, da
+  # `tauri build --target` pro Aufruf nur ein Triple akzeptiert.
 
   android:
     name: Android-APKs bauen und anhängen
@@ -317,10 +272,10 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" "$ASSET" --clobber
 
   ios:
-    name: iOS-Build (unsigniert)
-    # Nach `macos` gereiht: macOS-arm64-Runner sind knapp, zwei gleichzeitige
-    # Jobs riskieren "job was not acquired by runner" (Pass 1 von v0.3.1).
-    needs: [release, macos]
+    name: iOS-Build (unsigniert, iPhone + iPad)
+    # Hängt nur an `release` — der macOS-Desktop-Job ist pausiert (Runner-
+    # Kapazität), iOS ist der einzige Apple-Build dieser Pipeline.
+    needs: release
     runs-on: macos-latest
     steps:
       - name: Code auschecken
@@ -359,6 +314,7 @@ jobs:
             -configuration Release \
             -derivedDataPath build/ios \
             -destination "generic/platform=iOS" \
+            TARGETED_DEVICE_FAMILY="1,2" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -382,7 +338,10 @@ jobs:
 
   updater-json:
     name: latest.json für Update-Check bauen
-    needs: [windows, macos]
+    # Nur Desktop-Plattformen mit Update-Artefakten: Linux (release-Job) und
+    # Windows. macOS ist pausiert; das Merge-Skript ignoriert fehlende
+    # Darwin-Artefakte einfach.
+    needs: [windows]
     runs-on: ubuntu-latest
     steps:
       - name: Code auschecken

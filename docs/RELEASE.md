@@ -18,26 +18,31 @@ Die Pipeline selbst liegt unter `.github/workflows/release.yml`.
 - Danach baut `tauri-action` das Linux-x64-AppImage und veröffentlicht die
   GitHub-Release. Die Signatur des AppImage (`.sig`) entsteht aus den
   privaten Signier-Schlüsseln als Umgebungsvariablen.
-- Vier Jobs hängen anschließend Artefakte an dieselbe Release (erst nach
+- Drei Jobs hängen anschließend Artefakte an dieselbe Release (erst nach
   dem `release`-Job, damit die Release existiert):
   - `windows`: NSIS-Installer (x64),
-  - `macos`: `.app`/`.dmg` für **aarch64** und **x86_64**,
   - `android`: Universal-Release-APK (**aarch64**, **armv7**) als
     `Bible.Study.Notes_<Version>_universal.apk`,
-  - `ios`: unsignierter iOS-Build als `…_ios_unsigned.zip` (eigener
-    Abschnitt weiter unten).
+  - `ios`: unsignierter iOS-Build für **iPhone und iPad** als
+    `…_ios_unsigned.zip` (eigener Abschnitt weiter unten).
+- Der **macOS-Desktop-Job ist vorerst pausiert**: die GitHub-macOS-arm64-
+  Runner waren über mehrere Anläufe nicht zu bekommen („job was not
+  acquired by Runner … capacity constraints"). Für Apple baut die Pipeline
+  daher derzeit nur iOS. Wiederaufnahme steht im Abschnitt
+  „Windows- und macOS-Release".
 - `latest.json` für den Update-Check baut **kein** tauri-Action-Job
   (`includeUpdaterJson: false` — jeder Job würde nur seine eigenen
   Artefakte kennen und sich sonst gegenseitig überschreiben). Stattdessen
   sammelt der Job `updater-json` die signierten Desktop-Artefakte
   (AppImage, NSIS-Zip, `.app.tar.gz` samt `.sig`) per
   `scripts/updater-json.mjs` und hängt die vollständige Datei an die
-  Release. Linux, Windows und macOS empfangen so alle automatische
-  Updates. Fehlt eine `.sig`, bricht das Skript ab, statt eine unsignierte
-  `latest.json` zu veröffentlichen.
+  Release. Linux und Windows empfangen so automatische Updates; macOS
+  wird ergänzt, sobald der Desktop-Job wieder läuft. Fehlt eine `.sig`,
+  bricht das Skript ab, statt eine unsignierte `latest.json` zu
+  veröffentlichen.
 - Veröffentlicht wird als GitHub-Release mit allen Artefakten: AppImage,
-  Windows-Installer, macOS-Pakete, Android-APK, iOS-Zip, Signaturdateien
-  und `latest.json`.
+  Windows-Installer, Android-APK, iOS-Zip, Signaturdateien und
+  `latest.json`.
 
 ## Update-Endpunkt der App
 
@@ -170,30 +175,48 @@ diese Ordner **nicht** automatisch nach `gen/android` — nach jeder
 Icon-Änderung die fünf `mipmap-*`-Ordner, `mipmap-anydpi-v26/` und
 `values/ic_launcher_background.xml` manuell dorthin spiegeln.
 
-## Windows- und macOS-Release
+## Windows-Release
 
-Der Job `windows` baut auf `windows-latest` den NSIS-Installer (x64), der
-Job `macos` auf `macos-latest` die `.app`/`.dmg`-Pakete für **beide**
-Architekturen (`aarch64-apple-darwin`, `x86_64-apple-darwin`) — in zwei
-getrennten Build-Schritten, denn `tauri build --target` akzeptiert pro
-Aufruf nur ein Triple. Beide
-signieren ihre Update-Artefakte mit demselben Tauri-Schlüsselpaar wie
-Linux (`.sig`-Dateien liegen neben den Artefakten); `latest.json`
-übernimmt der Merge-Job `updater-json` (siehe Überblick), damit der
-Update-Check auf allen drei Desktop-Plattformen funktioniert.
+Der Job `windows` baut auf `windows-latest` den NSIS-Installer (x64) und
+signiert sein Update-Artefakt mit demselben Tauri-Schlüsselpaar wie Linux
+(`.sig`-Datei liegt neben dem Artefakt); `latest.json` übernimmt der
+Merge-Job `updater-json` (siehe Überblick).
 
-## iOS-Release (unsigniert)
+### macOS-Desktop-Build (vorerst pausiert)
+
+Der macOS-Job ist seit dem Release Versuchen v0.3.1/v0.4.0 (Dez 2026)
+auseinander: die GitHub-macOS-arm64-Runner wurden über mehrere Läufe und
+Reruns nicht innerhalb der 15-Minuten-Queue angenommen („job was not
+acquired by Runner … capacity constraints") — Kapazitätsknappheit, kein
+Baufehler. Für Apple baut die Pipeline derzeit nur iOS (iPhone/iPad).
+
+**Wiederaufnahme:** den Job `macos` (runs-on `macos-latest`) wieder in
+`release.yml` einsetzen, `ios` und `updater-json` wieder auf `macos`
+needschen. Der Job baut in **zwei getrennten Build-Schritten**
+(`--target aarch64-apple-darwin` und `--target x86_64-apple-darwin`, je
+ein tauri-action-Aufruf mit `--bundles app,dmg`), denn
+`tauri build --target` akzeptiert im CLI pro Aufruf nur **ein** Triple
+(`Option<String>` in `crates/tauri-cli/src/build.rs`; ein zweites Triple
+ohne Flag ist „unexpected argument", Mehrfachangaben überschreiben sich).
+So besitzt jede Architektur eigene `.app`/`.dmg`-Artefakte samt `.sig`,
+die `scripts/updater-json.mjs` für `darwin-aarch64`/`darwin-x86_64`
+erwartet.
+
+## iOS-Release (unsigniert, iPhone + iPad)
 
 Das Tauri-CLI-Kommando `tauri ios` ist **nur auf macOS-HOSTS** verfügbar —
 das Xcode-Projekt (`src-tauri/gen/apple`) liegt deshalb nicht im Repo und
 wird im iOS-Job des Runners per `npx tauri ios init --ci` erzeugt. Der
 Build läuft dort ohne Apple-Signierung
-(`CODE_SIGNING_ALLOWED=NO`); hochgeladen wird das unsignierte
-`.app`-Bundle als `Bible.Study.Notes_<Version>_ios_unsigned.zip`.
+(`CODE_SIGNING_ALLOWED=NO`) und zielt mit
+`-destination "generic/platform=iOS"` sowie
+`TARGETED_DEVICE_FAMILY="1,2"` ausdrücklich auf **iPhone und iPad**;
+hochgeladen wird das unsignierte `.app`-Bundle als
+`Bible.Study.Notes_<Version>_ios_unsigned.zip`.
 
 **Installation auf echten Geräten:** unsignierte Builds lassen sich nicht
-direkt installieren. Später in eigenem Xcode (mit Apple-ID, kostenlos
-gentug) oder per Sideloading-Tool erneut signieren: auf dem Mac einmalig
+direkt installieren. Später in eigenem Xcode (mit Apple-ID, kostenlos)
+oder per Sideloading-Tool erneut signieren: auf dem Mac einmalig
 `npx tauri ios init` ausführen, Projekt in Xcode öffnen und mit dem
 persönlichen Team bauen. Mit einem Apple-Developer-Account wäre auch ein
 signierter CI-Build möglich (Zertifikate dann als GitHub-Secrets).
