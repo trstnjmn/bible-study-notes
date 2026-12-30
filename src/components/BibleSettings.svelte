@@ -5,20 +5,52 @@
     setBool,
     SIDEBAR_WIDTH_MIN,
     SIDEBAR_WIDTH_MAX,
+    type ReaderOpenIn,
   } from "../lib/settings.svelte";
+  import { currentLayout, isMobile } from "../lib/layout.svelte";
 
   /**
    * Gruppe „Bibelstellen“ (Task 5.3): Wie Stellen erkannt, geöffnet und
    * eingefügt werden. Zeilen und Texte entsprechen dem Mockup
    * settings.html (Anzeige / Einfügen / Erkennung & Schreibfehler);
    * alle Setter wirken sofort und persistieren (settings.svelte.ts).
+   *
+   * mobile-polish-einschub 1.2: Die Option „Automatisch“ entfällt — pro
+   * Gerät gilt ein Default (Tablet: Einschub oben, Desktop: Seitenleiste),
+   * auf den das Legacy-`auto` zur Laufzeit resolved. Auf dem Handy ist die
+   * Surface erzwungen Einschub oben; die drei dort wirkungslosen Zeilen
+   * werden ausgeblendet (Decision 1).
    */
 
-  const OPEN_IN: { id: "auto" | "sidebar" | "popup"; label: string }[] = [
-    { id: "auto", label: "Automatisch" },
+  /** Handy (Android + compact): Surface erzwungen, Zeilen ausgeblendet. */
+  const phone = $derived(isMobile() && currentLayout() === "compact");
+  /** Tablet (Android ohne compact): Einschub oben wählbar und Default. */
+  const tablet = $derived(isMobile() && !phone);
+
+  /** Vollständige Auswahl ohne „Automatisch“ (Desktop filtert topsheet). */
+  const OPEN_IN_ALL: { id: Exclude<ReaderOpenIn, "auto">; label: string }[] = [
+    { id: "topsheet", label: "Einschub oben" },
     { id: "sidebar", label: "Seitenleiste" },
     { id: "popup", label: "Popup" },
   ];
+  const visibleOpenIn = $derived(
+    tablet ? OPEN_IN_ALL : OPEN_IN_ALL.filter((o) => o.id !== "topsheet"),
+  );
+
+  /**
+   * Surface, die tatsächlich geöffnet wird: explizite Werte gelten direkt;
+   * `auto` (Legacy) und `topsheet` auf dem Desktop fallen auf das
+   * Geräte-Default zurück (Tablet: Einschub oben, Desktop: Seitenleiste) —
+   * dieselbe Auflösung wie `readerSurfaceFor` (reading.svelte.ts).
+   */
+  function resolvedOpenIn(): ReaderOpenIn {
+    const value = settings.readerOpenIn;
+    if (value === "sidebar" || value === "popup") return value;
+    return tablet ? "topsheet" : "sidebar";
+  }
+
+  /** Label des Geräte-Defaults für die Zeilenbeschreibung. */
+  const deviceDefaultLabel = $derived(tablet ? "Einschub oben" : "Seitenleiste");
 
   const SIDES: { id: "right" | "left"; label: string }[] = [
     { id: "right", label: "Rechts" },
@@ -52,73 +84,68 @@
   <div class="set-group">
     <div class="set-group-head">Anzeige</div>
 
-    <div class="set-row" data-testid="setting-row-readerOpenIn">
-      <div class="set-row-main">
-        <div class="set-row-title">Bibelstelle öffnen in</div>
-        <div class="set-row-desc">Automatik: Handy als Popup, Tablet quer und Desktop in der Seitenleiste.</div>
+    {#if !phone}
+      <div class="set-row" data-testid="setting-row-readerOpenIn">
+        <div class="set-row-main">
+          <div class="set-row-title">Bibelstelle öffnen in</div>
+          <div class="set-row-desc">Standard auf diesem Gerät: {deviceDefaultLabel}.</div>
+        </div>
+        <div class="segmented" role="radiogroup" aria-label="Bibelstelle öffnen in">
+          {#each visibleOpenIn as option (option.id)}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={resolvedOpenIn() === option.id}
+              class={["seg", resolvedOpenIn() === option.id && "active"]}
+              data-testid={`reader-open-in-${option.id}`}
+              onclick={() => setSetting("readerOpenIn", option.id)}
+            >
+              {option.label}
+            </button>
+          {/each}
+        </div>
       </div>
-      <div class="segmented" role="radiogroup" aria-label="Bibelstelle öffnen in">
-        {#each OPEN_IN as option (option.id)}
-          <button
-            type="button"
-            role="radio"
-            aria-checked={settings.readerOpenIn === option.id}
-            class={["seg", settings.readerOpenIn === option.id && "active"]}
-            data-testid={`reader-open-in-${option.id}`}
-            onclick={() => setSetting("readerOpenIn", option.id)}
-          >
-            {#if option.id === "auto"}
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" />
-                <circle cx="12" cy="12" r="2.5" />
-              </svg>
-            {/if}
-            {option.label}
-          </button>
-        {/each}
-      </div>
-    </div>
 
-    <div class="set-row" data-testid="setting-row-readerSidebarSide">
-      <div class="set-row-main">
-        <div class="set-row-title">Position der Seitenleiste</div>
-        <div class="set-row-desc">Gilt für Desktop und Tablet im Querformat.</div>
+      <div class="set-row" data-testid="setting-row-readerSidebarSide">
+        <div class="set-row-main">
+          <div class="set-row-title">Position der Seitenleiste</div>
+          <div class="set-row-desc">Gilt für Desktop und Tablet im Querformat.</div>
+        </div>
+        <div class="segmented" role="radiogroup" aria-label="Position der Seitenleiste">
+          {#each SIDES as option (option.id)}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={settings.readerSidebarSide === option.id}
+              class={["seg", settings.readerSidebarSide === option.id && "active"]}
+              data-testid={`sidebar-side-${option.id}`}
+              onclick={() => setSetting("readerSidebarSide", option.id)}
+            >
+              {option.label}
+            </button>
+          {/each}
+        </div>
       </div>
-      <div class="segmented" role="radiogroup" aria-label="Position der Seitenleiste">
-        {#each SIDES as option (option.id)}
-          <button
-            type="button"
-            role="radio"
-            aria-checked={settings.readerSidebarSide === option.id}
-            class={["seg", settings.readerSidebarSide === option.id && "active"]}
-            data-testid={`sidebar-side-${option.id}`}
-            onclick={() => setSetting("readerSidebarSide", option.id)}
-          >
-            {option.label}
-          </button>
-        {/each}
-      </div>
-    </div>
 
-    <div class="set-row" data-testid="setting-row-readerSidebarWidth">
-      <div class="set-row-main">
-        <div class="set-row-title">Breite der Seitenleiste</div>
+      <div class="set-row" data-testid="setting-row-readerSidebarWidth">
+        <div class="set-row-main">
+          <div class="set-row-title">Breite der Seitenleiste</div>
+        </div>
+        <input
+          type="range"
+          class="slider-input"
+          style={`--fill: ${widthFill}%`}
+          min={SIDEBAR_WIDTH_MIN}
+          max={SIDEBAR_WIDTH_MAX}
+          step={4}
+          value={settings.readerSidebarWidth}
+          data-testid="sidebar-width"
+          aria-label="Breite der Seitenleiste in Pixel"
+          oninput={(e) => setSetting("readerSidebarWidth", Number((e.currentTarget as HTMLInputElement).value))}
+        />
+        <span class="slider-value" data-testid="sidebar-width-value">{settings.readerSidebarWidth} px</span>
       </div>
-      <input
-        type="range"
-        class="slider-input"
-        style={`--fill: ${widthFill}%`}
-        min={SIDEBAR_WIDTH_MIN}
-        max={SIDEBAR_WIDTH_MAX}
-        step={4}
-        value={settings.readerSidebarWidth}
-        data-testid="sidebar-width"
-        aria-label="Breite der Seitenleiste in Pixel"
-        oninput={(e) => setSetting("readerSidebarWidth", Number((e.currentTarget as HTMLInputElement).value))}
-      />
-      <span class="slider-value" data-testid="sidebar-width-value">{settings.readerSidebarWidth} px</span>
-    </div>
+    {/if}
 
     <div class="set-row" data-testid="setting-row-highlightReferences">
       <div class="set-row-main">

@@ -12,6 +12,7 @@
     confirmNwtImport,
     formatCount,
   } from "../lib/importFlow.svelte";
+  import ActionIcon from "./ActionIcon.svelte";
 
   let primaryBtn = $state<HTMLButtonElement>();
 
@@ -134,14 +135,17 @@
       </div>
 
       <div class="modal-foot">
+        <!-- Mobile-Polish (5.5): m-swap — Desktop „Abbrechen“, Mobil X-Icon. -->
         <button
           type="button"
-          class="btn btn-outline"
+          class="btn btn-outline m-swap"
+          aria-label="Abbrechen"
           data-testid="nwt-cancel"
           disabled={importFlow.busy}
           onclick={closeImportDialog}
         >
-          Abbrechen
+          <ActionIcon name="x" />
+          <span class="btn-text">Abbrechen</span>
         </button>
         <span class="spacer"></span>
         <button

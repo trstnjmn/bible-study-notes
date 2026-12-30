@@ -191,6 +191,12 @@ describe("Vers-Raster und Zusammenfassung", () => {
     await screen.findByTestId("picker-verse-10");
     const confirm = screen.getByTestId("picker-confirm") as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
+    // Mobile-Polish (5.4): m-swap-Vertrag — Desktop „Einfügen", Mobil
+    // Plus-Icon; Text bleibt im DOM.
+    expect(confirm.classList.contains("m-swap")).toBe(true);
+    expect(confirm.querySelector('svg[data-icon="plus"]')).toBeTruthy();
+    expect(confirm.querySelector(".btn-text")?.textContent).toBe("Einfügen");
+    expect(confirm.getAttribute("aria-label")).toBe("Einfügen");
   });
 });
 
@@ -343,6 +349,11 @@ describe("Zurück, Abbrechen und Import-Aufforderung", () => {
     const onClose = vi.fn();
     renderPicker({ query: "ps", onClose });
     await screen.findByTestId("picker-chapter-1");
+    // Mobile-Polish (5.3): Schließen-Knopf nutzt das X-Icon aus der Map
+    // (vorher ✕-Glyph); icon-only auf allen Geräten — daher kein m-swap.
+    const dismiss = screen.getByTestId("picker-dismiss");
+    expect(dismiss.querySelector('svg[data-icon="x"]')).toBeTruthy();
+    expect(dismiss.classList.contains("m-swap")).toBe(false);
     await fireEvent.click(screen.getByTestId("picker-dismiss"));
     expect(onClose).toHaveBeenCalledTimes(1);
     await fireEvent.keyDown(window, { key: "Escape" });

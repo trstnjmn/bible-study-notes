@@ -34,6 +34,7 @@ import {
   initSettings,
   resetSettings,
   setBool,
+  setSetting,
   settings,
   SIDEBAR_WIDTH_MIN,
   SIDEBAR_WIDTH_MAX,
@@ -366,6 +367,9 @@ describe("Mobile Navigation (mobile-layout Task 2.1, Issues #27/#28)", () => {
       configurable: true,
       writable: true,
     });
+    // Notiz mit Inline-Stelle: die Tastatur-Entflechtung soll auch im
+    // Top-Sheet-Kontext greifen (3.3), der Einschub oben wird mit geöffnet.
+    const id = await seedNote("Stelle", "Vergleiche Ps 37:10 mit Ps 119:105.");
     render(AppShell);
     window.dispatchEvent(new Event("resize"));
     const shell = document.querySelector(".app-shell")!;
@@ -374,6 +378,28 @@ describe("Mobile Navigation (mobile-layout Task 2.1, Issues #27/#28)", () => {
     expectDeclarations(
       appShellSrc,
       '.app-shell.mobile.keyboard-open :global([data-testid="bottom-nav"])',
+      ["display: none"],
+    );
+    // Top-Sheet-Kontext (3.3): Editor öffnen und Inline-Stelle antippen →
+    // Einschub oben; die Shell markiert den Kontext mit `reader-top`.
+    await fireEvent.click(screen.getByTestId(`note-card-${id}`));
+    await vi.waitFor(() => {
+      expect(
+        screen.getByTestId("editor-body").querySelectorAll(".bible-ref").length,
+      ).toBeGreaterThan(0);
+    });
+    await fireEvent.click(
+      screen.getByTestId("editor-body").querySelector<HTMLElement>(".bible-ref")!,
+    );
+    await screen.findByTestId("reader-surface");
+    await vi.waitFor(() => expect(shell.classList.contains("reader-top")).toBe(true));
+    // Querformat-Entflechtung (Design D4): bei offener Tastatur im Querformat
+    // weichen Kopfzeile und Werkzeugleiste zurück. Quelle-Check (jsdom wendet
+    // keine Media Queries); die untere Leiste deckt die Regel oben ab.
+    expect(appShellSrc).toContain("@media (orientation: landscape)");
+    expectDeclarations(
+      appShellSrc,
+      ".app-shell.mobile.keyboard-open.reader-top",
       ["display: none"],
     );
     // Tastatur zu: Leiste kommt zurück.
@@ -1071,6 +1097,71 @@ describe("Lesefläche nur in den Notizen (Tasks 7.2/7.3)", () => {
     expect(
       (await screen.findByTestId("reader-surface")).getAttribute("data-surface"),
     ).toBe("sidebar");
+  });
+});
+
+describe("Inline-Referenz-Tap folgt der Surface-Matrix (mobile-polish-einschub 2.3)", () => {
+  /**
+   * Legt eine Notiz mit einer Bibelstelle an, öffnet sie im Editor und
+   * wartet, bis die Stelle als dekorierte Inline-Marke im Rich-Text liegt
+   * (Muster: NoteEditorPane.test.ts, Klick auf eine Inline-Bibelstelle).
+   */
+  async function openNoteAndFirstRef(): Promise<HTMLElement> {
+    const id = await seedNote("Stelle", "Vergleiche Ps 37:10 mit Ps 119:105.");
+    render(AppShell);
+    await fireEvent.click(screen.getByTestId(`note-card-${id}`));
+    await vi.waitFor(() => {
+      expect(
+        screen.getByTestId("editor-body").querySelectorAll(".bible-ref").length,
+      ).toBeGreaterThan(0);
+    });
+    return screen
+      .getByTestId("editor-body")
+      .querySelector<HTMLElement>(".bible-ref")!;
+  }
+
+  it("Handy: Tap auf eine Inline-Bibelstelle öffnet den Einschub oben", async () => {
+    platformKindMock.mockResolvedValue("android");
+    await initPlatform();
+    setViewport(390);
+    const ref = await openNoteAndFirstRef();
+    await fireEvent.click(ref);
+    const surface = await screen.findByTestId("reader-surface");
+    expect(surface.getAttribute("data-surface")).toBe("topsheet");
+  });
+
+  it("Handy: Einschub bleibt Nachkomme des .app-shell.mobile-Roots (5.6)", async () => {
+    platformKindMock.mockResolvedValue("android");
+    await initPlatform();
+    setViewport(390);
+    const ref = await openNoteAndFirstRef();
+    await fireEvent.click(ref);
+    const surface = await screen.findByTestId("reader-surface");
+    expect(surface.getAttribute("data-surface")).toBe("topsheet");
+    // Die m-swap-Regeln sind Ahnen-Selektoren; ohne Portal ist der
+    // Einschub automatisch im .app-shell-Baum und erbt die `mobile`-
+    // Klasse — Icon statt Text wirkt also auch in der offenen Fläche.
+    expect(surface.closest(".app-shell.mobile")).toBeTruthy();
+  });
+
+  it("Desktop: Tap öffnet wie gespeichert Seitenleiste oder Popup, nie den Einschub", async () => {
+    platformKindMock.mockResolvedValue("desktop");
+    await initPlatform();
+    setViewport(1440);
+    const ref = await openNoteAndFirstRef();
+    await fireEvent.click(ref);
+    // Default (auto): In-Layout-Seitenleiste — auf Desktop kein Einschub.
+    await screen.findByTestId("reader-surface");
+    expect(
+      screen.getByTestId("reader-surface").getAttribute("data-surface"),
+    ).toBe("sidebar");
+    // Gespeicherte Wahl Popup: dieselbe offene Fläche wird zur Karte.
+    setSetting("readerOpenIn", "popup");
+    await vi.waitFor(() => {
+      expect(
+        screen.getByTestId("reader-surface").getAttribute("data-surface"),
+      ).toBe("popup");
+    });
   });
 });
 

@@ -28,6 +28,7 @@
     formatCount,
   } from "../lib/backupFlow.svelte";
   import { registerBackHandler } from "../lib/androidBack.svelte";
+  import ActionIcon from "./ActionIcon.svelte";
 
   /**
    * Gruppe „Daten & Datenschutz“ (Task 5.5/11, OpenSpec data-transfer):
@@ -260,8 +261,17 @@
           Sicherung aus App {backupFlow.preview.appVersion} · {formatDate(backupFlow.preview.exportedAt)}
         </div>
         <div class="confirm-actions">
-          <button type="button" class="btn btn-outline btn-sm" data-testid="backup-cancel" disabled={backupFlow.busy} onclick={cancelBackupImport}>
-            Abbrechen
+          <!-- Mobile-Polish (5.5): m-swap — Desktop „Abbrechen“, Mobil X-Icon. -->
+          <button
+            type="button"
+            class="btn btn-outline btn-sm m-swap"
+            aria-label="Abbrechen"
+            data-testid="backup-cancel"
+            disabled={backupFlow.busy}
+            onclick={cancelBackupImport}
+          >
+            <ActionIcon name="x" />
+            <span class="btn-text">Abbrechen</span>
           </button>
           <button type="button" class="btn btn-outline btn-sm" data-testid="backup-replace-choice" disabled={backupFlow.busy} onclick={askReplaceBackup}>
             Ersetzen …
@@ -281,8 +291,17 @@
           kann nicht rückgängig gemacht werden.
         </div>
         <div class="confirm-actions">
-          <button type="button" class="btn btn-outline btn-sm" data-testid="backup-replace-cancel" disabled={backupFlow.busy} onclick={cancelReplaceBackup}>
-            Abbrechen
+          <!-- Mobile-Polish (5.5): m-swap — Desktop „Abbrechen“, Mobil X-Icon. -->
+          <button
+            type="button"
+            class="btn btn-outline btn-sm m-swap"
+            aria-label="Abbrechen"
+            data-testid="backup-replace-cancel"
+            disabled={backupFlow.busy}
+            onclick={cancelReplaceBackup}
+          >
+            <ActionIcon name="x" />
+            <span class="btn-text">Abbrechen</span>
           </button>
           <button type="button" class="btn btn-danger btn-sm" data-testid="backup-replace-confirm-btn" disabled={backupFlow.busy} onclick={confirmReplaceBackup}>
             {backupFlow.busy ? "Ersetze …" : "Ersetzen"}
@@ -366,9 +385,13 @@
                 <path d="m6 9 6 6 6-6" />
               </svg>
             </span>
+            <!-- Mobile-Polish (5.2): m-swap — Desktop „Löschen …", Mobil
+                 Trash-Icon; aria-label erhält den Namen bei verstecktem Text.
+                 („Alle Daten löschen" bleibt Ausnahme mit Text, siehe 5.5.) -->
             <button
               type="button"
-              class="btn btn-outline btn-sm"
+              class="btn btn-outline btn-sm m-swap"
+              aria-label="Löschen"
               data-testid="tag-delete-ask"
               disabled={!tagDeleteId || tagDeleting}
               onclick={() => {
@@ -377,7 +400,8 @@
                 tagDeleteError = "";
               }}
             >
-              Löschen …
+              <ActionIcon name="trash" />
+              <span class="btn-text">Löschen …</span>
             </button>
           </div>
           {#if tagDeleteConfirming && tagDeleteSelected}
@@ -396,15 +420,18 @@
                 gemacht werden.
               </div>
               <div class="confirm-actions">
+                <!-- Mobile-Polish (5.5): m-swap — Desktop „Abbrechen“, Mobil X-Icon. -->
                 <button
                   type="button"
-                  class="btn btn-outline btn-sm"
+                  class="btn btn-outline btn-sm m-swap"
+                  aria-label="Abbrechen"
                   data-testid="tag-delete-cancel"
                   onclick={() => {
                     tagDeleteConfirming = false;
                   }}
                 >
-                  Abbrechen
+                  <ActionIcon name="x" />
+                  <span class="btn-text">Abbrechen</span>
                 </button>
                 <button
                   type="button"
@@ -460,8 +487,18 @@
               wenn du deine Notizen behalten möchtest.
             </div>
             <div class="confirm-actions">
-              <button type="button" class="btn btn-outline btn-sm" data-testid="delete-cancel" onclick={cancelDeleteAll}>
-                Abbrechen
+              <!-- Mobile-Polish (5.5): m-swap — Desktop „Abbrechen“, Mobil
+                   X-Icon. („Endgültig löschen“ bleibt Text: Bestätigungsschritt
+                   der ausgenommenen „Alle Daten löschen“-Aktion.) -->
+              <button
+                type="button"
+                class="btn btn-outline btn-sm m-swap"
+                aria-label="Abbrechen"
+                data-testid="delete-cancel"
+                onclick={cancelDeleteAll}
+              >
+                <ActionIcon name="x" />
+                <span class="btn-text">Abbrechen</span>
               </button>
               <button
                 type="button"

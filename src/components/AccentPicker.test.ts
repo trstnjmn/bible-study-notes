@@ -21,6 +21,12 @@ function renderPicker(
 describe("AccentPicker", () => {
   it("Abbrechen verwirft alle Änderungen", async () => {
     const { onApply, onCancel } = renderPicker();
+    // Mobile-Polish (5.5): m-swap-Vertrag — Desktop „Abbrechen", Mobil X-Icon.
+    const cancel = screen.getByTestId("picker-cancel");
+    expect(cancel.classList.contains("m-swap")).toBe(true);
+    expect(cancel.querySelector('svg[data-icon="x"]')).toBeTruthy();
+    expect(cancel.querySelector(".btn-text")?.textContent).toBe("Abbrechen");
+    expect(cancel.getAttribute("aria-label")).toBe("Abbrechen");
     await fireEvent.click(screen.getByTestId("picker-cancel"));
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onApply).not.toHaveBeenCalled();

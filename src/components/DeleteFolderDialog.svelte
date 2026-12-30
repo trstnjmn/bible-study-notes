@@ -11,6 +11,7 @@
     cancelDeleteFolder,
     confirmDeleteFolder,
   } from "../lib/state.svelte";
+  import ActionIcon from "./ActionIcon.svelte";
 
   let primaryBtn = $state<HTMLButtonElement>();
 
@@ -89,18 +90,30 @@
         <div class="count-note">Das lässt sich nicht rückgängig machen.</div>
       </div>
       <div class="modal-foot">
-        <button type="button" class="btn btn-outline" data-testid="delete-folder-cancel" onclick={cancelDeleteFolder}>
-          Abbrechen
-        </button>
-        <span class="spacer"></span>
+        <!-- Mobile-Polish (5.3): m-swap — Desktop „Abbrechen", Mobil X-Icon. -->
         <button
           type="button"
-          class="btn btn-danger"
+          class="btn btn-outline m-swap"
+          aria-label="Abbrechen"
+          data-testid="delete-folder-cancel"
+          onclick={cancelDeleteFolder}
+        >
+          <ActionIcon name="x" />
+          <span class="btn-text">Abbrechen</span>
+        </button>
+        <span class="spacer"></span>
+        <!-- Mobile-Polish (5.2): m-swap — Desktop „Ordner löschen", Mobil
+             Trash-Icon; aria-label erhält den Namen bei verstecktem Text. -->
+        <button
+          type="button"
+          class="btn btn-danger m-swap"
+          aria-label="Ordner löschen"
           bind:this={primaryBtn}
           data-testid="delete-folder-confirm"
           onclick={onDelete}
         >
-          Ordner löschen
+          <ActionIcon name="trash" />
+          <span class="btn-text">Ordner löschen</span>
         </button>
       </div>
     </div>

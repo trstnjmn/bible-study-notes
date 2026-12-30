@@ -11,6 +11,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { tick } from "svelte";
 import NoteEditorPane from "./NoteEditorPane.svelte";
 import { save } from "@tauri-apps/plugin-dialog";
 import { noteExport } from "../lib/api";
@@ -120,6 +123,21 @@ afterEach(() => {
   closeReader();
 });
 
+describe("Top-Sheet-Verschiebe-Offset (mobile-polish-einschub 2.2)", () => {
+  it("schiebt sich nach unten, solange reading.topsheetHeight eine Höhe trägt", async () => {
+    render(NoteEditorPane);
+    const editor = screen.getByTestId("note-editor");
+    expect(editor.getAttribute("style") ?? "").not.toContain("padding-top");
+    reading.topsheetHeight = 140;
+    await tick();
+    expect(editor.getAttribute("style")).toContain("padding-top: 140px");
+    // Schließen nimmt den Offset wieder zurück (closeReader).
+    closeReader();
+    await tick();
+    expect(editor.getAttribute("style") ?? "").not.toContain("padding-top");
+  });
+});
+
 describe("Entwurfs-Zustände", () => {
   it("ohne Auswahl zeigt der Editor den Leeren-Zustand", () => {
     render(NoteEditorPane);
@@ -213,6 +231,13 @@ describe("Explizites Speichern (Autosave aus)", () => {
     const hint = screen.getByTestId("editor-unsaved");
     expect(hint.getAttribute("role")).toBe("status");
     expect(screen.getByTestId("editor-save").hasAttribute("disabled")).toBe(false);
+    // Mobile-Polish (5.3): m-swap — Desktop „Speichern", Mobil
+    // Speicher-Icon; aria-label bleibt stabil.
+    const save = screen.getByTestId("editor-save");
+    expect(save.classList.contains("m-swap")).toBe(true);
+    expect(save.querySelector('svg[data-icon="save"]')).toBeTruthy();
+    expect(save.querySelector(".btn-text")?.textContent).toBe("Speichern");
+    expect(save.getAttribute("aria-label")).toBe("Speichern");
     await fireEvent.click(screen.getByTestId("editor-save"));
     await vi.waitFor(() => {
       expect(screen.queryByTestId("editor-unsaved")).toBeNull();
@@ -322,6 +347,131 @@ describe("Werkzeugleiste (Task 6.1)", () => {
   });
 });
 
+describe("Werkzeugleiste oben im Phone-Layout (mobile-polish-einschub 4.1)", () => {
+  /**
+   * Auf dem Handy sitzt die Werkzeugleiste jetzt IMMER oben über dem
+   * Textbereich (früher: sticky unten via `toolbarPlacement="bottom"`);
+   * der kompakte Zustand läuft als `compact`-Klasse am Editor-Root.
+   */
+  it("compact: Toolbar über dem Textbereich, Editor-Root trägt `compact`", async () => {
+    const id = await seedNote("Stelle", "Inhalt");
+    selectNote(id);
+    render(NoteEditorPane, { props: { compact: true } });
+    await waitForBodyText("Inhalt");
+    const root = document.querySelector(".editor-root")!;
+    expect(root.classList.contains("compact")).toBe(true);
+    // Keine alte Bottom-Leisten-Klasse mehr im DOM.
+    expect(root.classList.contains("toolbar-bottom")).toBe(false);
+    expect(document.querySelector(".toolbar-bottom")).toBeNull();
+    // DOM-Reihenfolge: Werkzeugleiste vor dem Textbereich (jsdom kennt
+    // kein Layout — „oben" heißt hier: früher im Dokument).
+    const toolbar = screen.getByTestId("editor-toolbar");
+    const body = screen.getByTestId("editor-body");
+    expect(
+      toolbar.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("Desktop: Editor-Root ohne `compact`-Klasse", async () => {
+    const id = await seedNote("Stelle", "Inhalt");
+    selectNote(id);
+    render(NoteEditorPane);
+    await waitForBodyText("Inhalt");
+    const root = document.querySelector(".editor-root")!;
+    expect(root.classList.contains("compact")).toBe(false);
+    expect(document.querySelector(".toolbar-bottom")).toBeNull();
+  });
+
+  it("die kompakten Regeln liegen in editor.css, `toolbar-bottom` ist weg", () => {
+    // Quelle-Check (Muster: AppShell.test.ts): jsdom wendet keine Styles an.
+    const editorCss = readFileSync(resolve(process.cwd(), "src/editor.css"), "utf-8");
+    expect(editorCss).not.toContain("toolbar-bottom");
+    expect(editorCss).toContain(".editor-root.compact .editor-toolbar");
+    expect(editorCss).toContain(".editor-root.compact .insert-bible");
+  });
+});
+
+describe("Einfüge-Knopf links + Akzent auf Mobil (mobile-polish-einschub 4.2)", () => {
+  /**
+   * Der Einfüge-Knopf (`insert-bible-quote`) bleibt im DOM hinter dem
+   * Spacer (Desktop-DOM unverändert); auf Mobil rutscht er via CSS
+   * `order: -1` an den Toolbar-Anfang — vor den Fett-Button. jsdom
+   * rechnet keine Flex-Order aus externen Blättern, daher prüft die
+   * Quelle die Regel (etabliertes Muster).
+   */
+  it("compact: Knopf sitzt in der Toolbar, Order-Regel zieht ihn vor „Fett“", async () => {
+    const id = await seedNote("Stelle", "Inhalt");
+    selectNote(id);
+    render(NoteEditorPane, { props: { compact: true } });
+    await waitForBodyText("Inhalt");
+    const toolbar = screen.getByTestId("editor-toolbar");
+    const insert = screen.getByTestId("insert-bible-quote");
+    const bold = screen.getByTestId("fmt-bold");
+    expect(toolbar.contains(insert)).toBe(true);
+    expect(toolbar.contains(bold)).toBe(true);
+    // DOM-Reihenfolge bleibt (Knopf nach dem Spacer); die kompakte
+    // Variante dreht die Anzeige-Reihenfolge per `order`.
+    const editorCss = readFileSync(resolve(process.cwd(), "src/editor.css"), "utf-8");
+    const rule = editorCss.match(
+      /\.editor-root\.compact \.insert-bible \{([^}]*)\}/,
+    );
+    expect(rule).toBeTruthy();
+    expect(rule![1]).toContain("order: -1");
+    // Akzentfarbe über die Theme-Variablen (4.1-Regel, umgepielt).
+    expect(rule![1]).toContain("background: var(--accent)");
+    expect(editorCss).toContain(
+      ".editor-root.compact .insert-bible:hover",
+    );
+    expect(editorCss).toContain("background: var(--accent-dark)");
+  });
+
+  it("Desktop: Knopf bleibt letztes Element nach dem Spacer", async () => {
+    const id = await seedNote("Stelle", "Inhalt");
+    selectNote(id);
+    render(NoteEditorPane);
+    await waitForBodyText("Inhalt");
+    const toolbar = screen.getByTestId("editor-toolbar");
+    const insert = screen.getByTestId("insert-bible-quote");
+    // DOM unverändert: Spacer, dann der Einfüge-Knopf als letztes Kind.
+    expect(toolbar.lastElementChild).toBe(insert);
+    const spacer = toolbar.querySelector(".spacer");
+    expect(spacer).toBeTruthy();
+    expect(
+      spacer!.compareDocumentPosition(insert) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // Keine Order-Drehung auf Desktop: die Regel steht nur unter compact.
+    const baseRule = editorBaseInsertRule();
+    expect(baseRule).not.toContain("order");
+  });
+
+  it("Label bleibt in allen Breiten:Phone zeigt Kurzlabel, Desktop Langform", () => {
+    // Markup führt beide Label-Spans (kein Icon-only); die kompakte
+    // Variante blendet die Langform aus und zeigt „Bibelstelle“.
+    const src = readFileSync(
+      resolve(process.cwd(), "src/components/RichTextEditor.svelte"),
+      "utf-8",
+    );
+    expect(src).toContain("insert-label-full\">Bibelstelle einfügen");
+    expect(src).toContain("insert-label-short\">Bibelstelle");
+    expect(src).toContain(".editor-root.compact .insert-label-full");
+    expect(src).toContain(".editor-root.compact .insert-label-short");
+    // Kurzlabel ist standardmäßig versteckt, in compact sichtbar.
+    expect(src).toMatch(/\.insert-label-short \{\s*display: none;\s*\}/);
+    expect(src).toMatch(
+      /\.editor-root\.compact \.insert-label-short \{\s*display: inline;\s*\}/,
+    );
+  });
+});
+
+/** Basisregel `.editor-toolbar .insert-bible` (ohne compact-Präfix). */
+function editorBaseInsertRule(): string {
+  const editorCss = readFileSync(resolve(process.cwd(), "src/editor.css"), "utf-8");
+  const rule = editorCss.match(
+    /^\.editor-toolbar \.insert-bible \{([^}]*)\}/m,
+  );
+  return rule ? rule[1] : "";
+}
+
 describe("Auswahl-Werkzeugleiste (Task 6.5)", () => {
   /** Erzeugt eine DOM-Auswahl im Rich-Text-Editor und meldet sie an. */
   function selectEditorText(from: number, to: number): void {
@@ -364,6 +514,13 @@ describe("Auswahl-Werkzeugleiste (Task 6.5)", () => {
     const bar = await screen.findByTestId("selection-toolbar");
     expect(bar.getAttribute("role")).toBe("toolbar");
     expect(screen.getByTestId("sel-copy").textContent).toContain("Kopieren");
+    // Mobile-Polish (5.4): m-swap-Vertrag — Desktop „Kopieren", Mobil
+    // Kopier-Icon; Text bleibt im DOM (textContent-Check oben).
+    const copyBtn = screen.getByTestId("sel-copy");
+    expect(copyBtn.classList.contains("m-swap")).toBe(true);
+    expect(copyBtn.querySelector('svg[data-icon="copy"]')).toBeTruthy();
+    expect(copyBtn.querySelector(".btn-text")?.textContent).toBe("Kopieren");
+    expect(copyBtn.getAttribute("aria-label")).toBe("Kopieren");
   });
 
   it("Kopieren legt den Auswahltext in die Zwischenablage", async () => {
@@ -500,6 +657,12 @@ describe("Notiz-Export der einzelnen Notiz (#18)", () => {
     await fireEvent.click(screen.getByTestId("editor-export-note"));
     await screen.findByTestId("export-format-dialog");
     expect(screen.getByRole("dialog")).toBeTruthy();
+    // Mobile-Polish (5.3): Abbrechen ist m-swap mit X-Icon.
+    const fmtCancel = screen.getByTestId("export-format-cancel");
+    expect(fmtCancel.classList.contains("m-swap")).toBe(true);
+    expect(fmtCancel.querySelector('svg[data-icon="x"]')).toBeTruthy();
+    expect(fmtCancel.querySelector(".btn-text")?.textContent).toBe("Abbrechen");
+    expect(fmtCancel.getAttribute("aria-label")).toBe("Abbrechen");
     for (const fmt of ["txt", "md", "doc", "rtf", "pdf"]) {
       expect(screen.getByTestId(`export-format-${fmt}`)).toBeTruthy();
     }

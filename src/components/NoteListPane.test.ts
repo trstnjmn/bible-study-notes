@@ -12,10 +12,12 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { tick } from "svelte";
 import NoteListPane from "./NoteListPane.svelte";
 import noteListPaneSrc from "./NoteListPane.svelte?raw";
 import { platformKind } from "../lib/api";
 import { initPlatform } from "../lib/platform.svelte";
+import { closeReader, reading } from "../lib/reading.svelte";
 import {
   backend,
   foldersState,
@@ -75,6 +77,21 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("Top-Sheet-Verschiebe-Offset (mobile-polish-einschub 2.2)", () => {
+  it("schiebt die Liste nach unten, solange reading.topsheetHeight eine Höhe trägt", async () => {
+    await renderList();
+    const list = screen.getByTestId("note-list");
+    expect(list.getAttribute("style") ?? "").not.toContain("padding-top");
+    reading.topsheetHeight = 140;
+    await tick();
+    expect(list.getAttribute("style")).toContain("padding-top: 140px");
+    // Schließen nimmt den Offset wieder zurück (closeReader).
+    closeReader();
+    await tick();
+    expect(list.getAttribute("style") ?? "").not.toContain("padding-top");
+  });
+});
+
 describe("Kontextmenü-Auslöser", () => {
   it("Rechtsklick öffnet das Menü mit Verschieben und Kopieren", async () => {
     const id = await seed({ title: "Brieftaube" });
@@ -87,6 +104,21 @@ describe("Kontextmenü-Auslöser", () => {
     expect(screen.getByTestId("ctx-copy").textContent).toContain(
       "Kopieren nach",
     );
+    // Mobile-Polish (5.4): m-swap-Vertrag — Desktop-Text, Mobil Icon.
+    const move = screen.getByTestId("ctx-move");
+    expect(move.classList.contains("m-swap")).toBe(true);
+    expect(move.querySelector('svg[data-icon="arrow"]')).toBeTruthy();
+    expect(move.querySelector(".btn-text")?.textContent).toBe(
+      "Verschieben nach …",
+    );
+    expect(move.getAttribute("aria-label")).toBe("Verschieben nach …");
+    const copy = screen.getByTestId("ctx-copy");
+    expect(copy.classList.contains("m-swap")).toBe(true);
+    expect(copy.querySelector('svg[data-icon="copy"]')).toBeTruthy();
+    expect(copy.querySelector(".btn-text")?.textContent).toBe(
+      "Kopieren nach …",
+    );
+    expect(copy.getAttribute("aria-label")).toBe("Kopieren nach …");
   });
 
   it("langer Druck öffnet das Menü und unterdrückt den Klick", async () => {
@@ -158,6 +190,12 @@ describe("Verschieben und Kopieren über den Picker", () => {
     ).toBe(true);
 
     await fireEvent.click(screen.getByTestId(`picker-${briefe.id}`));
+    // Mobile-Polish (5.5): m-swap-Vertrag — Verschieben mit Pfeil-Icon.
+    const confirm = screen.getByTestId("folder-picker-confirm");
+    expect(confirm.classList.contains("m-swap")).toBe(true);
+    expect(confirm.querySelector('svg[data-icon="arrow"]')).toBeTruthy();
+    expect(confirm.querySelector(".btn-text")?.textContent).toBe("Verschieben");
+    expect(confirm.getAttribute("aria-label")).toBe("Verschieben");
     await fireEvent.click(screen.getByTestId("folder-picker-confirm"));
 
     // Das Schließen passiert erst nach abgeschlossenem moveNoteToFolder.
@@ -190,6 +228,12 @@ describe("Verschieben und Kopieren über den Picker", () => {
       "kopieren",
     );
     await fireEvent.click(screen.getByTestId(`picker-${archiv.id}`));
+    // Mobile-Polish (5.5): m-swap-Vertrag — Kopieren mit Kopier-Icon.
+    const confirm = screen.getByTestId("folder-picker-confirm");
+    expect(confirm.classList.contains("m-swap")).toBe(true);
+    expect(confirm.querySelector('svg[data-icon="copy"]')).toBeTruthy();
+    expect(confirm.querySelector(".btn-text")?.textContent).toBe("Kopieren");
+    expect(confirm.getAttribute("aria-label")).toBe("Kopieren");
     await fireEvent.click(screen.getByTestId("folder-picker-confirm"));
 
     await vi.waitFor(() => {

@@ -85,12 +85,14 @@
   import type { NoteEditorApi } from "../lib/noteEditor.svelte";
   import { settings, setBool } from "../lib/settings.svelte";
   import { platform } from "../lib/platform.svelte";
+  import { isKeyboardOpen } from "../lib/mobileKeyboard";
   import { currentLayout } from "../lib/layout.svelte";
   import { setActiveArea } from "../lib/state.svelte";
   import { externalOpenSearch } from "../lib/api";
   import { cleanSelectionText } from "../lib/externalSearch";
   import ReferencePicker from "./ReferencePicker.svelte";
   import ExternalSearchDialog from "./ExternalSearchDialog.svelte";
+  import ActionIcon from "./ActionIcon.svelte";
   import "../editor.css";
 
   let {
@@ -99,11 +101,13 @@
     placeholder = "Notiztext …",
     testid = "rich-editor",
     /**
-     * Werkzeugleisten-Position (Mockups): „top" = eigenständige Leiste über
-     * dem Text (Desktop/Medium), „bottom" = volle Leiste unten im Pane
-     * (Phone; via sticky am Scroll-Boden verankert).
+     * Kompakte Ausstattung (Phone, mobile-polish-einschub 4.1 / Design
+     * Decision 5): volle Werkzeugleiste oben im Pane, größere Touch-Ziele
+     * und Kurzlabel am Einfüge-Knopf. Die Werkzeugleiste sitzt immer über
+     * dem Text — das frühere `toolbarPlacement` („bottom" am Scroll-Boden)
+     * ist entfallen.
      */
-    toolbarPlacement = "top" as "top" | "bottom",
+    compact = false,
     /** Klick auf eine erkannte Inline-Bibelstelle (7.6; Lesefläche in
      * Task 8.x): meldet Buch + Spanne + vollständigen Referenz-Körper. */
     onReferenceActivate = undefined as
@@ -598,6 +602,36 @@
     pop = null;
   }
 
+  /**
+   * Editor-Fokus-Schutz (mobile-polish-einschub 3.2, Design Decision 3):
+   * Landet ein Tap außerhalb des Editor-Texts (Werkzeugleiste oder eine
+   * fertige Bibelstelle), soll die WebView beim Fokussieren des Editors die
+   * Tastatur nicht aufklappen — eine zu gewesene Tastatur bleibt zu (Spec
+   * bible-reader). `inputmode="none"` dämpft genau diesen Tap; der nächste
+   * Tipp in den Text hebt die Sperre gleich wieder auf (erste Zeile). Ist die
+   * Tastatur offen, lässt das Attribut in Ruhe: Ändert man es im fokussierten
+   * Feld, würde die WebView die offene Tastatur selbst schließen (Wettlauf in
+   * die andere Richtung). Auf Desktop gibt es keine Soft-Tastatur — kein
+   * Eingriff.
+   */
+  function onKeyboardGuardPointerDown(e: Event): void {
+    if (platform() === "desktop") return;
+    const editor = view?.dom;
+    if (!editor) return;
+    // Sperre aufheben: Jeder neue Tap darf die Tastatur wieder öffnen.
+    editor.removeAttribute("inputmode");
+    if (isKeyboardOpen()) return;
+    const target = e.target;
+    // Tipp in den reinen Text setzt den Cursor → Tastatur soll aufgehen.
+    // Alles andere (Toolbar, Bibelstelle, außerhalb des Editors) hält die
+    // Tastatur per Sperre zu.
+    const inText =
+      target instanceof Node &&
+      editor.contains(target) &&
+      !(target instanceof Element && target.closest(".bible-ref"));
+    if (!inText) editor.setAttribute("inputmode", "none");
+  }
+
   // --- Referenz-Picker: Trigger-Erkennung (Task 7.8) ------------------------
   // Getipptes Token vor dem Cursor; Präfix-Match ab `Vorschläge ab`
   // Zeichen an einem Wortanfang. Debounced (150 ms), ohne Fokus-Diebstahl.
@@ -999,6 +1033,9 @@
     view.dom.addEventListener("click", onEditorClick);
     document.addEventListener("selectionchange", onSelectionChange);
     document.addEventListener("keydown", onKeydown);
+    // Fokus-Schutz (3.2): Capture-Phase, damit die Sperre vor dem
+    // Fokuswechsel des Browsers gesetzt ist.
+    document.addEventListener("pointerdown", onKeyboardGuardPointerDown, true);
     refreshActive();
     scheduleSuggestionCheck();
     // Lebenden Editor für Einfügen aus Leseflächen registrieren (8.7).
@@ -1009,6 +1046,7 @@
     registerInsertApi?.(null);
     document.removeEventListener("selectionchange", onSelectionChange);
     document.removeEventListener("keydown", onKeydown);
+    document.removeEventListener("pointerdown", onKeyboardGuardPointerDown, true);
     clearTimeout(copyTimer);
     clearTimeout(triggerTimer);
     clearTimeout(suggestionTimer);
@@ -1037,7 +1075,7 @@
 </script>
 
 <svelte:window onmousedown={onOutsideMousedown} />
-<div class={["editor-root", toolbarPlacement === "bottom" && "toolbar-bottom"]}>
+<div class={["editor-root", compact && "compact"]}>
   <div
     class="editor-toolbar"
     role="toolbar"
@@ -1352,8 +1390,16 @@
           />
           <button type="button" data-testid="link-apply" onclick={applyLink}>Übernehmen</button>
           <button type="button" data-testid="link-remove" onclick={removeLink}>Entfernen</button>
-          <button type="button" data-testid="link-cancel" onclick={() => { pop = null; }}>
-            Abbrechen
+          <!-- Mobile-Polish (5.5): m-swap — Desktop „Abbrechen“, Mobil X-Icon. -->
+          <button
+            type="button"
+            class="m-swap"
+            aria-label="Abbrechen"
+            data-testid="link-cancel"
+            onclick={() => { pop = null; }}
+          >
+            <ActionIcon name="x" />
+            <span class="btn-text">Abbrechen</span>
           </button>
         </div>
       {/if}
@@ -1421,8 +1467,18 @@
     aria-label="Textauswahl"
     data-testid="selection-toolbar"
   >
-    <button type="button" data-testid="sel-copy" onclick={copySelection}>
-      {copied ? "Kopiert ✓" : "Kopieren"}
+    <!-- Mobile-Polish (5.4): m-swap — Desktop „Kopieren", Mobil
+         Kopier-Icon; aria-label bleibt stabil („Kopiert ✓" ist nur die
+         Status-Rückmeldung im Text). -->
+    <button
+      type="button"
+      class="m-swap"
+      aria-label="Kopieren"
+      data-testid="sel-copy"
+      onclick={copySelection}
+    >
+      <ActionIcon name="copy" />
+      <span class="btn-text">{copied ? "Kopiert ✓" : "Kopieren"}</span>
     </button>
     {#if settings.externalSearchEnabled}
       <!-- Slot nur bei aktivierter Option (Spec: ohne Opt-in keine Aktion).
@@ -1464,19 +1520,18 @@
     position: relative;
   }
   /* Vollhöhe im Phone-Layout: der Root wächst in den freien Pane-Rest,
-     die Editierfläche füllt den Root — so sitzt die Sticky-Werkzeug-
-     leiste unten am Pane statt direkt unter dem Text (Toolbarhub ~55 %
-     im Pane, Nutzer-Screenshot Dez 2026), und Tippen unterhalb des
-     Textes setzt den Cursor ans Ende statt ins Leere. */
-  .editor-root.toolbar-bottom {
+     die Editierfläche füllt den Root — Tippen unterhalb des Textes setzt
+     den Cursor ans Ende statt ins Leere. Die Werkzeugleiste sitzt bei
+     kompakt oben über dem Text (mobile-polish-einschub 4.1). */
+  .editor-root.compact {
     flex-grow: 1;
   }
-  .editor-root.toolbar-bottom .editor-mount {
+  .editor-root.compact .editor-mount {
     flex-grow: 1;
     display: flex;
     flex-direction: column;
   }
-  .editor-root.toolbar-bottom .editor-mount :global(.ProseMirror) {
+  .editor-root.compact .editor-mount :global(.ProseMirror) {
     flex-grow: 1;
   }
   /* Fehlerbanner der externen Suche (Task 9.5): fester Hinweis, wenn der
@@ -1498,25 +1553,17 @@
     font-weight: 600;
     line-height: 1.45;
   }
-  /* Phone-Leiste unten (Mockup phone-editor): volle Breite, oben begrenzt.
-     Sticky am Scroll-Boden, damit sie beim Scrollen sichtbar bleibt. */
-  .editor-root.toolbar-bottom .editor-toolbar {
-    order: 2;
-    position: sticky;
-    bottom: 0;
-    z-index: 5;
-    margin-bottom: 0;
-  }
   .insert-label {
     font-weight: 650;
   }
   .insert-label-short {
     display: none;
   }
-  .editor-root.toolbar-bottom .insert-label-full {
+  /* Phone: Kurzlabel am Einfüge-Knopf (volle Breite, enge Toolbar). */
+  .editor-root.compact .insert-label-full {
     display: none;
   }
-  .editor-root.toolbar-bottom .insert-label-short {
+  .editor-root.compact .insert-label-short {
     display: inline;
   }
   /* Import-Aufforderung (7.9) und Tippvorschlag (7.10): dezente Leisten
@@ -1561,7 +1608,7 @@
     font-size: 0.875rem;
   }
   /* Style-/Link-Popover (Task 4.2): unter der Werkzeugleiste verankert
-     (Phone-Leiste unten: darüber). Klick außerhalb/Escape schließt. */
+     (die Leiste sitzt immer oben). Klick außerhalb/Escape schließt. */
   .rt-pop {
     position: absolute;
     top: 40px;
@@ -1575,10 +1622,6 @@
     border-radius: 10px;
     background: var(--panel);
     box-shadow: var(--shadow);
-  }
-  .editor-root.toolbar-bottom .rt-pop {
-    top: auto;
-    bottom: 44px;
   }
   .rt-pop-row {
     display: flex;
@@ -1660,6 +1703,12 @@
     background: var(--accent);
     border-color: var(--accent);
     color: #fff;
+  }
+  /* Mobile-Polish (5.5): m-swap — Icon im Abbrechen-Knopf zentrieren. */
+  .rt-link-row button.m-swap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
   /* Glyphen der Farb-/Größen-Knöpfe (A mit Farbleiste bzw. zwei Größen). */
   .tool-color .tt-a {

@@ -7,6 +7,7 @@
    * Optik nach docs/mockups (Modal-Klassen, Touch-Ziele mobil).
    */
   import type { NoteExportFormat } from "../lib/api";
+  import ActionIcon from "./ActionIcon.svelte";
 
   let {
     onpick,
@@ -87,8 +88,16 @@
       {/each}
     </div>
     <div class="modal-foot">
-      <button type="button" class="btn btn-outline" data-testid="export-format-cancel" onclick={oncancel}>
-        Abbrechen
+      <!-- Mobile-Polish (5.3): m-swap — Desktop „Abbrechen", Mobil X-Icon. -->
+      <button
+        type="button"
+        class="btn btn-outline m-swap"
+        aria-label="Abbrechen"
+        data-testid="export-format-cancel"
+        onclick={oncancel}
+      >
+        <ActionIcon name="x" />
+        <span class="btn-text">Abbrechen</span>
       </button>
     </div>
   </div>

@@ -12,6 +12,7 @@
    * macht der Eltern-Editor über `externalOpenSearch` (Systembrowser).
    */
   import { cleanSelectionText } from "../lib/externalSearch";
+  import ActionIcon from "./ActionIcon.svelte";
 
   let {
     /** Roher markierter Text (wird für die Vorschau bereinigt). */
@@ -117,14 +118,17 @@
     {/if}
 
     <div class="sheet-actions">
+      <!-- Mobile-Polish (5.3): m-swap — Desktop „Abbrechen", Mobil X-Icon. -->
       <button
         type="button"
-        class="btn btn-outline"
+        class="btn btn-outline m-swap"
+        aria-label="Abbrechen"
         data-testid="external-search-cancel"
         disabled={busy}
         onclick={onCancel}
       >
-        Abbrechen
+        <ActionIcon name="x" />
+        <span class="btn-text">Abbrechen</span>
       </button>
       <button
         type="button"

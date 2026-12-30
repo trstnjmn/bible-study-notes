@@ -237,6 +237,12 @@ describe("NWT-Import (10.1/10.3)", () => {
 
     await fireEvent.click(screen.getByTestId("import-nwt-btn"));
     await screen.findByTestId("nwt-dialog");
+    // Mobile-Polish (5.5): m-swap-Vertrag — Desktop „Abbrechen", Mobil X-Icon.
+    const cancel = screen.getByTestId("nwt-cancel");
+    expect(cancel.classList.contains("m-swap")).toBe(true);
+    expect(cancel.querySelector('svg[data-icon="x"]')).toBeTruthy();
+    expect(cancel.querySelector(".btn-text")?.textContent).toBe("Abbrechen");
+    expect(cancel.getAttribute("aria-label")).toBe("Abbrechen");
     await fireEvent.click(screen.getByTestId("nwt-cancel"));
 
     expect(screen.queryByTestId("nwt-dialog")).toBeNull();
@@ -368,8 +374,16 @@ describe("MWB-Import (10.4)", () => {
     await fireEvent.click(screen.getByTestId("import-mwb-btn"));
     await screen.findByTestId("mwb-dialog");
     const toggle = await screen.findByTestId("mwb-toggle-all");
-    // Alle vorausgewählt → Knopf bietet „Alle abwählen“ an.
+    // Alle vorausgewählt → Knopf bietet „Alle abwählen" an.
     expect(toggle.textContent?.trim()).toBe("Alle abwählen");
+    // Mobile-Polish (5.4): m-swap-Vertrag — Desktop-Text, Mobil
+    // Haken-Icon; aria-label folgt dem Zustand.
+    expect(toggle.classList.contains("m-swap")).toBe(true);
+    expect(toggle.querySelector('svg[data-icon="check"]')).toBeTruthy();
+    expect(toggle.querySelector(".btn-text")?.textContent?.trim()).toBe(
+      "Alle abwählen",
+    );
+    expect(toggle.getAttribute("aria-label")).toBe("Alle abwählen");
 
     await fireEvent.click(toggle);
     expect(screen.getByTestId("mwb-selected-count").textContent).toBe(
@@ -379,6 +393,10 @@ describe("MWB-Import (10.4)", () => {
       (screen.getByTestId("mwb-week-check-1") as HTMLInputElement).checked,
     ).toBe(false);
     expect(screen.getByTestId("mwb-toggle-all").textContent?.trim()).toBe(
+      "Alle auswählen",
+    );
+    // Mobile-Polish (5.4): aria-label folgt dem Zustand.
+    expect(screen.getByTestId("mwb-toggle-all").getAttribute("aria-label")).toBe(
       "Alle auswählen",
     );
 
@@ -912,6 +930,12 @@ describe("Text einfügen (10.7)", () => {
     await screen.findByTestId("paste-dialog");
     const textarea = screen.getByTestId("paste-textarea") as HTMLTextAreaElement;
     await typeInto(textarea, "Wird nicht gespeichert");
+    // Mobile-Polish (5.5): m-swap-Vertrag — Desktop „Abbrechen", Mobil X-Icon.
+    const cancel = screen.getByTestId("paste-cancel");
+    expect(cancel.classList.contains("m-swap")).toBe(true);
+    expect(cancel.querySelector('svg[data-icon="x"]')).toBeTruthy();
+    expect(cancel.querySelector(".btn-text")?.textContent).toBe("Abbrechen");
+    expect(cancel.getAttribute("aria-label")).toBe("Abbrechen");
     await fireEvent.click(screen.getByTestId("paste-cancel"));
 
     expect(screen.queryByTestId("paste-dialog")).toBeNull();
@@ -1099,6 +1123,12 @@ describe("Zielordner beim Import (5.1)", () => {
     await screen.findByTestId("mwb-dialog");
     await fireEvent.click(screen.getByTestId(`picker-${folder.id}`));
     expect(importFlow.importFolderId).toBe(folder.id);
+    // Mobile-Polish (5.5): m-swap-Vertrag — Desktop „Abbrechen", Mobil X-Icon.
+    const cancel = screen.getByTestId("mwb-cancel");
+    expect(cancel.classList.contains("m-swap")).toBe(true);
+    expect(cancel.querySelector('svg[data-icon="x"]')).toBeTruthy();
+    expect(cancel.querySelector(".btn-text")?.textContent).toBe("Abbrechen");
+    expect(cancel.getAttribute("aria-label")).toBe("Abbrechen");
     await fireEvent.click(screen.getByTestId("mwb-cancel"));
 
     // Erneutes Öffnen: „Ohne Ordner“ wieder vorausgewählt.

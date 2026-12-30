@@ -138,6 +138,13 @@ describe("Bestätigungsdialog (9.3)", () => {
     await fireEvent.click(await screen.findByTestId("sel-external-search"));
     await screen.findByTestId("external-search-dialog");
 
+    // Mobile-Polish (5.3): m-swap — Desktop „Abbrechen", Mobil X-Icon.
+    const cancel = screen.getByTestId("external-search-cancel");
+    expect(cancel.classList.contains("m-swap")).toBe(true);
+    expect(cancel.querySelector('svg[data-icon="x"]')).toBeTruthy();
+    expect(cancel.querySelector(".btn-text")?.textContent).toBe("Abbrechen");
+    expect(cancel.getAttribute("aria-label")).toBe("Abbrechen");
+
     await fireEvent.click(screen.getByTestId("external-search-cancel"));
     expect(screen.queryByTestId("external-search-dialog")).toBeNull();
     expect(mockedOpen).not.toHaveBeenCalled();

@@ -1,15 +1,17 @@
 /**
- * Leseflächen (Task 8.7, OpenSpec bible-reader §7): Placement-Matrix
- * (Automatisch/Seitenleiste/Popup × compact/medium/expanded), Schließen
- * über Steuerelement/Escape/Outside-Tap mit Fokus-Rückgabe, Notiz-
- * Referenz-Position („1 von 2 Bibelstellen“) und Chips, Kapitel-
- * Navigation mit Grenzen, „Vers-Text als Zitat einfügen“, Import-
- * Aufforderung ohne NWT sowie Resize (nur Placement, kein Verlust).
+ * Leseflächen (Task 8.7, OpenSpec bible-reader §7): Geräte-Placement-
+ * Matrix (Option auto/sidebar/popup/topsheet × Plattform Handy/Tablet/
+ * Desktop, mobile-polish-einschub Task 2.1), Schließen über
+ * Steuerelement/Escape/Outside-Tap mit Fokus-Rückgabe, Notiz-Referenz-
+ * Position („1 von 2 Bibelstellen“) und Chips, Kapitel-Navigation mit
+ * Grenzen, „Vers-Text als Zitat einfügen“, Import-Aufforderung ohne NWT
+ * sowie Resize (nur Placement, kein Verlust).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import ReadingSurface from "./ReadingSurface.svelte";
+import readingSurfaceSrc from "./ReadingSurface.svelte?raw";
 import { ui, setActiveArea, setSearchQuery } from "../lib/state.svelte";
 import { watchLayout } from "../lib/layout.svelte";
 import { initSettings, resetSettings, setSetting } from "../lib/settings.svelte";
@@ -17,6 +19,7 @@ import { appStatus, resetAppStatus } from "../lib/status.svelte";
 import {
   closeReader,
   openReference,
+  readerSurfaceFor,
   reading,
   type NoteRefEntry,
 } from "../lib/reading.svelte";
@@ -118,39 +121,71 @@ afterEach(() => {
   setViewport(1440);
 });
 
-describe("Placement-Matrix (readerOpenIn × Layout)", () => {
-  it("Automatisch im erweiterten Layout → Seitenleiste im Layout", async () => {
+describe("Placement-Matrix (Option × Plattform, mobile-polish-einschub 2.1)", () => {
+  /** Alle gültigen `readerOpenIn`-Werte inkl. Legacy-`auto`. */
+  const OPTIONS = ["auto", "sidebar", "popup", "topsheet"] as const;
+
+  it("Handy (Android + Einzelpane): jede gespeicherte Wahl ergibt den Einschub oben", () => {
+    platformState.kind = "android";
+    setViewport(390);
+    for (const value of OPTIONS) {
+      setSetting("readerOpenIn", value);
+      expect(readerSurfaceFor()).toBe("topsheet");
+    }
+  });
+
+  it("Tablet (Android, nicht Einzelpane): auto/topsheet → Einschub oben, sidebar/popup wie gespeichert", () => {
+    platformState.kind = "android";
+    setViewport(800);
+    setSetting("readerOpenIn", "auto");
+    expect(readerSurfaceFor()).toBe("topsheet");
+    setSetting("readerOpenIn", "topsheet");
+    expect(readerSurfaceFor()).toBe("topsheet");
+    setSetting("readerOpenIn", "sidebar");
+    expect(readerSurfaceFor()).toBe("sidebar");
+    setSetting("readerOpenIn", "popup");
+    expect(readerSurfaceFor()).toBe("popup");
+  });
+
+  it("Desktop: auto/topsheet/sidebar → Seitenleiste, popup → Popup", () => {
+    platformState.kind = "desktop";
+    setViewport(1440);
+    setSetting("readerOpenIn", "auto");
+    expect(readerSurfaceFor()).toBe("sidebar");
+    setSetting("readerOpenIn", "topsheet");
+    expect(readerSurfaceFor()).toBe("sidebar");
+    setSetting("readerOpenIn", "sidebar");
+    expect(readerSurfaceFor()).toBe("sidebar");
+    setSetting("readerOpenIn", "popup");
+    expect(readerSurfaceFor()).toBe("popup");
+  });
+
+  it("Desktop bleibt im schmalen Fenster Seitenleiste-Default (kein Popup mehr)", () => {
+    platformState.kind = "desktop";
+    setViewport(390);
+    setSetting("readerOpenIn", "auto");
+    expect(readerSurfaceFor()).toBe("sidebar");
+  });
+});
+
+describe("Leseflächen-Rendering", () => {
+  it("Desktop-Default rendert die Seitenleiste im Layout", async () => {
     render(ReadingSurface);
     await openPsalm37();
     expect(screen.getByTestId("reader-surface").getAttribute("data-surface")).toBe("sidebar");
     expect(screen.getByTestId("reader-surface").getAttribute("data-side")).toBe("right");
   });
 
-  it("Automatisch im Einzelpane → Popup als Bottom-Sheet", async () => {
-    setViewport(390);
-    render(ReadingSurface);
-    await openPsalm37();
-    expect(surfaceKind()).toBe("popup");
-    expect(screen.getByTestId("reader-scrim")).toBeTruthy();
-  });
-
-  it("Automatisch im mittleren Layout → Popup", async () => {
-    setViewport(768);
-    render(ReadingSurface);
-    await openPsalm37();
-    expect(surfaceKind()).toBe("popup");
-  });
-
-  it("Seitenleiste erzwingen im Einzelpane → Side-Sheet-Overlay", async () => {
+  it("Desktop-Option Seitenleiste rendert die Seitenleiste", async () => {
     setSetting("readerOpenIn", "sidebar");
-    setViewport(390);
     render(ReadingSurface);
     await openPsalm37();
-    expect(surfaceKind()).toBe("sidesheet");
-    expect(screen.getByTestId("reader-scrim")).toBeTruthy();
+    expect(surfaceKind()).toBe("sidebar");
   });
 
-  it("Seitenleiste erzwingen im erweiterten Layout → Seitenleiste", async () => {
+  it("Tablet mit gespeicherter Seitenleiste rendert sie im Layout", async () => {
+    platformState.kind = "android";
+    setViewport(800);
     setSetting("readerOpenIn", "sidebar");
     render(ReadingSurface);
     await openPsalm37();
@@ -175,6 +210,64 @@ describe("Placement-Matrix (readerOpenIn × Layout)", () => {
   it("geschlossen rendert keine Fläche", async () => {
     render(ReadingSurface);
     expect(screen.queryByTestId("reader-surface")).toBeNull();
+  });
+});
+
+describe("Top-Sheet-Presentation (mobile-polish-einschub 2.2)", () => {
+  it("Handy: offene Fläche ist der Einschub oben mit Scrim", async () => {
+    platformState.kind = "android";
+    setViewport(390);
+    render(ReadingSurface);
+    await openPsalm37();
+    expect(surfaceKind()).toBe("topsheet");
+    const sheet = screen.getByTestId("reader-surface");
+    expect(sheet.classList.contains("rs-topsheet")).toBe(true);
+    expect(screen.getByTestId("reader-scrim")).toBeTruthy();
+  });
+
+  it("Tablet-Default (auto): ebenfalls der Einschub oben", async () => {
+    platformState.kind = "android";
+    setViewport(800);
+    render(ReadingSurface);
+    await openPsalm37();
+    expect(surfaceKind()).toBe("topsheet");
+    expect(screen.getByTestId("reader-surface").classList.contains("rs-topsheet")).toBe(true);
+  });
+
+  it("der Einschub trägt Kopf, Inhalt und Aktionsleiste", async () => {
+    platformState.kind = "android";
+    setViewport(390);
+    render(ReadingSurface);
+    await openPsalm37();
+    expect(screen.getByTestId("reader-head")).toBeTruthy();
+    expect(screen.getByTestId("reader-close")).toBeTruthy();
+    expect(screen.getByTestId("reader-copy")).toBeTruthy();
+    expect(screen.getByTestId("reader-share")).toBeTruthy();
+  });
+
+  it("ein Tap auf den Scrim schließt den Einschub", async () => {
+    platformState.kind = "android";
+    setViewport(390);
+    render(ReadingSurface);
+    await openPsalm37();
+    fireEvent.click(screen.getByTestId("reader-scrim"));
+    expect(reading.open).toBe(false);
+  });
+
+  it("full-width oben verankert, max. 45 % Höhe, Slide-in mit Reduced-Motion-Ausnahme (CSS-Quelle)", () => {
+    // jsdom wendet Scoped-Styles nicht an — die Verankerung wird über die
+    // CSS-Quelle geprüft (Muster der Projekt-Tests).
+    const block = readingSurfaceSrc.slice(
+      readingSurfaceSrc.indexOf(".rs-topsheet {"),
+      readingSurfaceSrc.indexOf("@keyframes rs-topsheet-in"),
+    );
+    expect(block).toContain("position: fixed");
+    expect(block).toContain("top: 0");
+    expect(block).toContain("left: 0");
+    expect(block).toContain("right: 0");
+    expect(block).toContain("max-height: 45vh");
+    expect(readingSurfaceSrc).toContain("translateY(-100%)");
+    expect(readingSurfaceSrc).toContain("prefers-reduced-motion");
   });
 });
 
@@ -228,24 +321,33 @@ describe("Desktop-Popup-Größe ändern (Issue #14)", () => {
     });
   });
 
-  it("auf Mobile gibt es keinen Größengriff", async () => {
+  it("auf dem Tablet gibt es keinen Größengriff (Popup-Karte)", async () => {
     platformState.kind = "android";
-    setViewport(390);
+    setViewport(800);
     setSetting("readerOpenIn", "popup");
     render(ReadingSurface);
     await openPsalm37();
+    expect(surfaceKind()).toBe("popup");
     expect(screen.queryByTestId("reader-resize-handle")).toBeNull();
   });
 });
 
 describe("Resize berechnet nur das Placement neu", () => {
   it("Layout-Wechsel bei offener Fläche verliert weder Zustand noch Referenz", async () => {
+    // Desktop-Popup wechselt mit der Breite die Presentation (Karte ↔
+    // Bottom-Sheet); die Surface bleibt offen und behält ihre Referenz.
+    setSetting("readerOpenIn", "popup");
     render(ReadingSurface);
     await openPsalm37();
-    expect(surfaceKind()).toBe("sidebar");
+    expect(surfaceKind()).toBe("popup");
+    expect(
+      screen.getByTestId("reader-surface").classList.contains("rs-popup-card"),
+    ).toBe(true);
     setViewport(390);
     await vi.waitFor(() => {
-      expect(surfaceKind()).toBe("popup");
+      expect(
+        screen.getByTestId("reader-surface").classList.contains("rs-popup-sheet"),
+      ).toBe(true);
     });
     expect(reading.open).toBe(true);
     expect(reading.reference).toMatchObject({ book: 19, chapter: 37, from: 10, to: 10 });
@@ -271,10 +373,12 @@ describe("Schließen und Fokus-Rückgabe", () => {
   });
 
   it("ein Tap außerhalb (Scrim) schließt das Overlay", async () => {
-    setSetting("readerOpenIn", "sidebar");
+    // Desktop im schmalen Fenster mit Popup → Bottom-Sheet mit Scrim.
+    setSetting("readerOpenIn", "popup");
     setViewport(390);
     render(ReadingSurface);
     await openPsalm37();
+    expect(surfaceKind()).toBe("popup");
     fireEvent.click(screen.getByTestId("reader-scrim"));
     expect(reading.open).toBe(false);
   });

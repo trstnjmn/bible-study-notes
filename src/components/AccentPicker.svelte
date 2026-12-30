@@ -7,6 +7,7 @@
    * Hex-Wert auf, „Abbrechen“ verwirft alle Änderungen (onCancel).
    */
   import { onMount } from "svelte";
+  import ActionIcon from "./ActionIcon.svelte";
   import {
     customSchemeTokens,
     hexToHsv,
@@ -280,8 +281,16 @@
   </div>
 
   <div class="sheet-actions">
-    <button type="button" class="btn btn-outline" onclick={onCancel} data-testid="picker-cancel">
-      Abbrechen
+    <!-- Mobile-Polish (5.5): m-swap — Desktop „Abbrechen“, Mobil X-Icon. -->
+    <button
+      type="button"
+      class="btn btn-outline m-swap"
+      aria-label="Abbrechen"
+      onclick={onCancel}
+      data-testid="picker-cancel"
+    >
+      <ActionIcon name="x" />
+      <span class="btn-text">Abbrechen</span>
     </button>
     <button
       type="button"

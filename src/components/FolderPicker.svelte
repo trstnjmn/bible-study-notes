@@ -1,5 +1,6 @@
 <script lang="ts">
   import { foldersState, createFolder } from "../lib/state.svelte";
+  import ActionIcon from "./ActionIcon.svelte";
 
   /**
    * Ordner-Auswahl (add-note-folders Task 4.2): Baum-Liste mit Eindentückung
@@ -121,38 +122,46 @@
         onkeydown={onNewKeydown}
         data-testid="picker-new-name"
       />
+      <!-- Mobile-Polish (5.2/5.3): Anlegen→Plus; m-swap — Desktop-Text,
+           Mobil Icon; aria-label erhält den Namen bei verstecktem Text. -->
       <button
         type="button"
-        class="btn btn-primary btn-sm"
+        class="btn btn-primary btn-sm m-swap"
+        aria-label="Anlegen"
         disabled={!newName.trim() || busy}
         onclick={submitNew}
         data-testid="picker-new-confirm"
       >
-        Anlegen
+        <ActionIcon name="plus" />
+        <span class="btn-text">Anlegen</span>
       </button>
+      <!-- Mobile-Polish (5.3): m-swap — Desktop „Abbrechen", Mobil X-Icon. -->
       <button
         type="button"
-        class="btn btn-outline btn-sm"
+        class="btn btn-outline btn-sm m-swap"
+        aria-label="Abbrechen"
         onclick={cancelNew}
         data-testid="picker-new-cancel"
       >
-        Abbrechen
+        <ActionIcon name="x" />
+        <span class="btn-text">Abbrechen</span>
       </button>
     </div>
     {#if error}
       <p class="pick-error" role="alert" data-testid="picker-error">{error}</p>
     {/if}
   {:else}
+    <!-- Mobile-Polish (5.2): m-swap — Desktop zeigt „Neuer Ordner …“,
+         `.app-shell.mobile` das Plus-Icon; aria-label trägt den Namen. -->
     <button
       type="button"
-      class="new-trigger"
+      class="new-trigger m-swap"
+      aria-label="Neuer Ordner erstellen"
       onclick={openNew}
       data-testid="picker-new"
     >
-      <svg class="pick-ico" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 5v14M5 12h14" />
-      </svg>
-      Neuer Ordner …
+      <ActionIcon name="plus" />
+      <span class="btn-text">Neuer Ordner …</span>
     </button>
   {/if}
 </div>
@@ -246,6 +255,13 @@
   .new-trigger:hover {
     background: var(--panel-3);
     color: var(--text);
+  }
+  /* ActionIcon im Trigger wie das frühere .pick-ico (15 px). Kind-Komponente
+     ohne Scope-Klasse (Svelte 5) → :global nötig. */
+  :global(.new-trigger .ico) {
+    width: 15px;
+    height: 15px;
+    stroke-width: 2;
   }
   .new-row {
     display: flex;

@@ -19,8 +19,7 @@
   import { bibleChapterVerseCount } from "../lib/api";
   import type { PickerSelection } from "../lib/insertion";
   import { settings } from "../lib/settings.svelte";
-  import { onMount } from "svelte";
-  import { dismissMobileKeyboard } from "../lib/mobileKeyboard";
+  import ActionIcon from "./ActionIcon.svelte";
 
   let {
     /** Getipptes Trigger-Fragment (Buchpräfix); "" = Toolbar-Modus
@@ -143,12 +142,6 @@
     verseFrom = Math.min(a, b);
     verseTo = Math.max(a, b);
   }
-
-  // Beim Öffnen die Soft-Tastatur schließen, damit der Picker auf Mobile
-  // nicht hinter der Tastatur verschwindet (#21).
-  onMount(() => {
-    dismissMobileKeyboard();
-  });
 
   // Versanzahl des offenen Kapitels laden (Cache; ohne NWT → Import-Prompt).
   $effect(() => {
@@ -306,13 +299,18 @@
           {book?.name} {chapter} – Vers
         {/if}
       </div>
+      <!-- Mobile-Polish (5.3): ✕-Glyph → X-Icon aus der Icon-Map. Der
+           Knopf war schon immer icon-only (kein Text-Label) und bleibt
+           es auf allen Geräten — daher kein m-swap. -->
       <button
         type="button"
         class="picker-dismiss"
         aria-label="Abbrechen"
         data-testid="picker-dismiss"
         onclick={dismiss}
-      >✕</button>
+      >
+        <ActionIcon name="x" />
+      </button>
     </div>
 
     {#if view === "books"}
@@ -444,14 +442,18 @@
           {summary}
         </div>
         {#if view === "verses" && verseCountState !== null && verseCountState !== "loading"}
+          <!-- Mobile-Polish (5.4): m-swap — Desktop „Einfügen", Mobil
+               Plus-Icon; aria-label erhält den Namen. -->
           <button
             type="button"
-            class="btn btn-primary"
+            class="btn btn-primary m-swap"
+            aria-label="Einfügen"
             data-testid="picker-confirm"
             disabled={verseFrom === null}
             onclick={confirm}
           >
-            Einfügen
+            <ActionIcon name="plus" />
+            <span class="btn-text">Einfügen</span>
           </button>
         {:else if view === "chapters"}
           <!-- Kapitel-only einfügen geht immer (auch ohne NWT). -->

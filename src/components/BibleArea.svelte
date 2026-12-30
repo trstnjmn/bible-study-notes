@@ -33,6 +33,7 @@
     type SearchHit,
   } from "../lib/api";
   import ImportHint from "./ImportHint.svelte";
+  import ActionIcon from "./ActionIcon.svelte";
   import { backend, refreshNotes, selectNote } from "../lib/state.svelte";
   import type { DocJSON } from "../lib/richtext";
 
@@ -415,7 +416,13 @@
                 >Kapitel {lastPosition.chapter} · zuletzt gelesen</span
               >
             </span>
-            <span class="cc-go" aria-hidden="true">›</span>
+            <!-- Mobile-Polish (5.4): „›"-Glyph → Pfeil-Icon aus der Map
+                 („Weiterlesen" rechts); die Karten-Labels bleiben auf
+                 allen Geräten (kein m-swap — die Karte ist kein
+                 Text-Knopf). -->
+            <span class="cc-go" aria-hidden="true">
+              <ActionIcon name="arrow" />
+            </span>
           </button>
         {/if}
         <div class="section-row">
@@ -581,13 +588,19 @@
         {#if sel !== null}
           <div class="verse-actionbar" data-testid="verse-actionbar">
             <span class="va-ref" data-testid="va-label">{selLabel}</span>
+            <!-- Mobile-Polish (5.2): m-swap — Desktop zeigt „Neue Notiz
+                 erstellen", `.app-shell.mobile` das Plus-Icon; aria-label
+                 erhält den accessible-Namen, wenn der Text versteckt ist. -->
             <button
               type="button"
-              class="va-btn primary"
+              class="va-btn primary m-swap"
+              aria-label="Neue Notiz erstellen"
               data-testid="va-insert"
               onclick={() => void createNoteFromSelection()}
-              >Neue Notiz erstellen</button
             >
+              <ActionIcon name="plus" />
+              <span class="btn-text">Neue Notiz erstellen</span>
+            </button>
           </div>
         {/if}
       {/if}

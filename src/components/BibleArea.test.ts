@@ -186,6 +186,9 @@ describe("Übersicht (Bücher-Raster)", () => {
     const card = await screen.findByTestId("continue-card");
     expect(screen.getByTestId("continue-book").textContent).toBe("Psalm");
     expect(card.textContent).toContain("Kapitel 37");
+    // Mobile-Polish (5.4): der „›"-Glyph ist ein Pfeil-Icon aus der Map
+    // (rechts); die Karten-Labels bleiben auf allen Geräten.
+    expect(card.querySelector('.cc-go svg[data-icon="arrow"]')).toBeTruthy();
     await fireEvent.click(card);
     await screen.findByTestId("verse-list");
     expect(screen.getByTestId("reader-title").textContent).toBe("Psalm 37");
@@ -260,6 +263,14 @@ describe("Versauswahl und Einfügen", () => {
     const bar = await screen.findByTestId("verse-actionbar");
     expect(screen.getByTestId("va-label").textContent).toBe("Ps 37:10 · 1 Vers");
     expect(bar.textContent).toContain("Neue Notiz erstellen");
+    // Mobile-Polish (5.2): m-swap — Desktop-Text, Mobil Plus-Icon.
+    const insert = screen.getByTestId("va-insert");
+    expect(insert.classList.contains("m-swap")).toBe(true);
+    expect(insert.querySelector('svg[data-icon="plus"]')).toBeTruthy();
+    expect(insert.querySelector(".btn-text")?.textContent).toBe(
+      "Neue Notiz erstellen",
+    );
+    expect(insert.getAttribute("aria-label")).toBe("Neue Notiz erstellen");
   });
 
   it("Ziehen wählt einen zusammenhängenden Bereich (vorwärts)", async () => {

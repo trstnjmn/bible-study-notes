@@ -16,6 +16,7 @@
     type MwbWeekRow,
   } from "../lib/importFlow.svelte";
   import FolderPickerDialog from "./FolderPickerDialog.svelte";
+  import ActionIcon from "./ActionIcon.svelte";
 
   let primaryBtn = $state<HTMLButtonElement>();
 
@@ -122,14 +123,20 @@
           </p>
         {:else}
           <div class="week-toolbar">
+            <!-- Mobile-Polish (5.4): m-swap — Desktop-Text, Mobil
+                 Haken-Icon; aria-label folgt dem Zustand. -->
             <button
               type="button"
-              class="select-all-btn"
+              class="select-all-btn m-swap"
               data-testid="mwb-toggle-all"
               aria-pressed={allSelected}
+              aria-label={allSelected ? "Alle abwählen" : "Alle auswählen"}
               onclick={toggleAllWeeks}
             >
-              {allSelected ? "Alle abwählen" : "Alle auswählen"}
+              <ActionIcon name="check" />
+              <span class="btn-text">
+                {allSelected ? "Alle abwählen" : "Alle auswählen"}
+              </span>
             </button>
           </div>
           <div class="week-list" data-testid="mwb-week-list">
@@ -246,14 +253,17 @@
       </div>
 
       <div class="modal-foot">
+        <!-- Mobile-Polish (5.5): m-swap — Desktop „Abbrechen“, Mobil X-Icon. -->
         <button
           type="button"
-          class="btn btn-outline"
+          class="btn btn-outline m-swap"
+          aria-label="Abbrechen"
           data-testid="mwb-cancel"
           disabled={importFlow.busy}
           onclick={closeImportDialog}
         >
-          Abbrechen
+          <ActionIcon name="x" />
+          <span class="btn-text">Abbrechen</span>
         </button>
         <span class="spacer"></span>
         <button
@@ -335,6 +345,10 @@
     justify-content: flex-end;
   }
   .select-all-btn {
+    /* Mobile-Polish (5.4): m-swap — Icon- und Text-Zustand zentriert. */
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     border: 1px solid var(--line-strong);
     background: var(--panel);
     color: var(--muted);

@@ -145,3 +145,25 @@ describe("Abbrechen", () => {
     expect(foldersState.list.some((f) => f.id === parentId)).toBe(true);
   });
 });
+
+describe("m-swap-Vertrag (mobile-polish-einschub 5.2)", () => {
+  it("Bestätigungs-Knopf trägt m-swap, Trash-Icon, Text und aria-label", async () => {
+    const { parentId } = await seedFolder();
+    await openDialog(parentId);
+    const btn = screen.getByTestId("delete-folder-confirm");
+    expect(btn.classList.contains("m-swap")).toBe(true);
+    expect(btn.querySelector('svg[data-icon="trash"]')).toBeTruthy();
+    expect(btn.querySelector(".btn-text")?.textContent).toBe("Ordner löschen");
+    expect(btn.getAttribute("aria-label")).toBe("Ordner löschen");
+  });
+
+  it("Abbrechen-Knopf trägt m-swap, X-Icon, Text und aria-label", async () => {
+    const { parentId } = await seedFolder();
+    await openDialog(parentId);
+    const btn = screen.getByTestId("delete-folder-cancel");
+    expect(btn.classList.contains("m-swap")).toBe(true);
+    expect(btn.querySelector('svg[data-icon="x"]')).toBeTruthy();
+    expect(btn.querySelector(".btn-text")?.textContent).toBe("Abbrechen");
+    expect(btn.getAttribute("aria-label")).toBe("Abbrechen");
+  });
+});

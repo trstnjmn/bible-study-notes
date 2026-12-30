@@ -10,6 +10,7 @@
     type UpdateProgress,
   } from "../lib/updates";
   import { updateFlow } from "../lib/updateFlow.svelte";
+  import ActionIcon from "./ActionIcon.svelte";
 
   /**
    * Gruppe „Updates“ (Tasks 5.5, 12.2–12.4): Versionsstand, automatischer
@@ -210,13 +211,16 @@
                 Die App startet danach neu; Notizen und Einstellungen bleiben erhalten.
               </p>
               <div class="update-confirm-actions">
+                <!-- Mobile-Polish (5.3): m-swap — Desktop „Abbrechen", Mobil X-Icon. -->
                 <button
                   type="button"
-                  class="btn btn-outline btn-sm"
+                  class="btn btn-outline btn-sm m-swap"
+                  aria-label="Abbrechen"
                   data-testid="update-install-cancel-btn"
                   onclick={cancelInstall}
                 >
-                  Abbrechen
+                  <ActionIcon name="x" />
+                  <span class="btn-text">Abbrechen</span>
                 </button>
                 <button
                   type="button"

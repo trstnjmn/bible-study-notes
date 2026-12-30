@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import DataSettings from "./DataSettings.svelte";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { backend, refreshNotes } from "../lib/state.svelte";
+import { backend, refreshNotes, tagsState } from "../lib/state.svelte";
 import { resetSettings } from "../lib/settings.svelte";
 import { resetAppStatus } from "../lib/status.svelte";
 import { backupFlow, resetBackupFlow } from "../lib/backupFlow.svelte";
@@ -184,6 +184,12 @@ describe("Backup-Import: Vorschau und Zusammenführen (11.2/11.3)", () => {
   it("„Abbrechen“ verwirft die Vorschau ohne Schreibvorgang", async () => {
     await mountGroup();
     await importWithPreview();
+    // Mobile-Polish (5.5): m-swap-Vertrag — Desktop „Abbrechen", Mobil X-Icon.
+    const cancel = screen.getByTestId("backup-cancel");
+    expect(cancel.classList.contains("m-swap")).toBe(true);
+    expect(cancel.querySelector('svg[data-icon="x"]')).toBeTruthy();
+    expect(cancel.querySelector(".btn-text")?.textContent).toBe("Abbrechen");
+    expect(cancel.getAttribute("aria-label")).toBe("Abbrechen");
     await fireEvent.click(screen.getByTestId("backup-cancel"));
 
     expect(screen.queryByTestId("backup-summary")).toBeNull();
@@ -247,6 +253,15 @@ describe("Backup-Import: Ersetzen mit Bestätigung (11.3)", () => {
     expect(confirm.textContent).toContain("ersetzen");
     expect(confirm.textContent).toContain("Bibel-Datenbank bleibt erhalten");
     expect(commitMock).not.toHaveBeenCalled();
+
+    // Mobile-Polish (5.5): m-swap-Vertrag — Desktop „Abbrechen", Mobil X-Icon.
+    const replaceCancel = screen.getByTestId("backup-replace-cancel");
+    expect(replaceCancel.classList.contains("m-swap")).toBe(true);
+    expect(replaceCancel.querySelector('svg[data-icon="x"]')).toBeTruthy();
+    expect(replaceCancel.querySelector(".btn-text")?.textContent).toBe(
+      "Abbrechen",
+    );
+    expect(replaceCancel.getAttribute("aria-label")).toBe("Abbrechen");
 
     await fireEvent.click(screen.getByTestId("backup-replace-cancel"));
     expect(screen.queryByTestId("backup-replace-confirm")).toBeNull();
@@ -312,5 +327,68 @@ describe("Markdown-Export (11.5)", () => {
     expect(screen.queryByTestId("markdown-export")).toBeNull();
     expect(screen.getByTestId("backup-export")).toBeTruthy();
     expect(screen.getByTestId("backup-import")).toBeTruthy();
+  });
+});
+
+describe("Kategorie-Löschung (mobile-polish-einschub 5.2)", () => {
+  beforeEach(() => {
+    tagsState.list.splice(0, tagsState.list.length);
+    tagsState.list.push({ id: "t1", name: "Briefe" });
+    tagsState.counts["t1"] = 0;
+  });
+
+  afterEach(() => {
+    tagsState.list.splice(0, tagsState.list.length);
+    delete tagsState.counts["t1"];
+  });
+
+  it("Löschen-Knopf trägt m-swap, Trash-Icon, Text und aria-label", async () => {
+    await mountGroup();
+    const btn = screen.getByTestId("tag-delete-ask");
+    expect(btn.classList.contains("m-swap")).toBe(true);
+    expect(btn.querySelector('svg[data-icon="trash"]')).toBeTruthy();
+    expect(btn.querySelector(".btn-text")?.textContent).toBe("Löschen …");
+    expect(btn.getAttribute("aria-label")).toBe("Löschen");
+  });
+
+  it("Bestätigung: tag-delete-cancel trägt m-swap, X-Icon, Text und aria-label", async () => {
+    await mountGroup();
+    await fireEvent.change(screen.getByTestId("tag-delete-select"), {
+      target: { value: "t1" },
+    });
+    await fireEvent.click(screen.getByTestId("tag-delete-ask"));
+    expect(screen.getByTestId("tag-delete-confirm-panel")).toBeTruthy();
+    // Mobile-Polish (5.5): m-swap-Vertrag — Desktop „Abbrechen", Mobil X-Icon.
+    const cancel = screen.getByTestId("tag-delete-cancel");
+    expect(cancel.classList.contains("m-swap")).toBe(true);
+    expect(cancel.querySelector('svg[data-icon="x"]')).toBeTruthy();
+    expect(cancel.querySelector(".btn-text")?.textContent).toBe("Abbrechen");
+    expect(cancel.getAttribute("aria-label")).toBe("Abbrechen");
+    await fireEvent.click(cancel);
+    expect(screen.queryByTestId("tag-delete-confirm-panel")).toBeNull();
+  });
+});
+
+describe("Ausnahme „Alle Daten löschen“ (mobile-polish-einschub 5.5)", () => {
+  it("delete-all bleibt auf allen Geräten Text — kein m-swap, kein Icon", async () => {
+    await mountGroup();
+    const btn = screen.getByTestId("delete-all");
+    expect(btn.classList.contains("m-swap")).toBe(false);
+    expect(btn.querySelector("svg")).toBeNull();
+    expect(btn.textContent?.trim()).toBe("Alle Daten löschen");
+  });
+
+  it("Bestätigung: delete-cancel trägt m-swap, X-Icon, Text und aria-label", async () => {
+    await mountGroup();
+    await fireEvent.click(screen.getByTestId("delete-all"));
+    expect(screen.getByTestId("delete-confirm-panel")).toBeTruthy();
+    // Mobile-Polish (5.5): m-swap-Vertrag — Desktop „Abbrechen", Mobil X-Icon.
+    const cancel = screen.getByTestId("delete-cancel");
+    expect(cancel.classList.contains("m-swap")).toBe(true);
+    expect(cancel.querySelector('svg[data-icon="x"]')).toBeTruthy();
+    expect(cancel.querySelector(".btn-text")?.textContent).toBe("Abbrechen");
+    expect(cancel.getAttribute("aria-label")).toBe("Abbrechen");
+    await fireEvent.click(cancel);
+    expect(screen.queryByTestId("delete-confirm-panel")).toBeNull();
   });
 });

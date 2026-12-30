@@ -23,6 +23,7 @@
     setTagManagerOpen,
     requestDeleteNote,
   } from "../lib/state.svelte";
+  import ActionIcon from "./ActionIcon.svelte";
   import { settings } from "../lib/settings.svelte";
   import RichTextEditor from "./RichTextEditor.svelte";
   import { bodyTextFromDocJSON, type DocJSON } from "../lib/richtext";
@@ -52,6 +53,15 @@
   /** Entwurfsschlüssel: echte Notiz-ID oder "neu" für den Erstentwurf. */
   const draftKey = $derived(ui.selectedNoteId ?? (ui.isNewNote ? "neu" : null));
   const draft = $derived(draftKey ? drafts[draftKey] : undefined);
+
+  // Top-Sheet (mobile-polish-einschub 2.2): solange der Einschub oben offen
+  // ist, schiebt sich der Editor um die Sheet-Höhe nach unten, statt
+  // verdeckt zu werden (Signal aus `reading`).
+  const topsheetOffset = $derived(
+    reading.topsheetHeight > 0
+      ? `padding-top: ${reading.topsheetHeight}px`
+      : "",
+  );
 
   // Entwurf sicherstellen; bestehende Notizen vollständig laden (Task 6.3).
   $effect(() => {
@@ -276,6 +286,7 @@
   aria-label="Notiz-Editor"
   data-testid="note-editor"
   data-note-id={ui.selectedNoteId ?? ""}
+  style={topsheetOffset}
 >
   {#if draftKey}
     <header class="editor-top">
@@ -307,14 +318,19 @@
             Ungespeicherte Änderungen
           </span>
         {/if}
+        <!-- Mobile-Polish (5.3): m-swap — Desktop „Speichern", Mobil
+             Speicher-Icon; aria-label bleibt stabil („Speichert …" ist
+             nur der Ladehinweis im Text). -->
         <button
           type="button"
-          class="btn-save"
+          class="btn-save m-swap"
+          aria-label="Speichern"
           disabled={!draft?.dirty || ui.savingDraft}
           data-testid="editor-save"
           onclick={saveNow}
         >
-          {ui.savingDraft ? "Speichert …" : "Speichern"}
+          <ActionIcon name="save" />
+          <span class="btn-text">{ui.savingDraft ? "Speichert …" : "Speichern"}</span>
         </button>
       {/if}
       {#if ui.selectedNoteId}
@@ -406,7 +422,7 @@
           value={draft?.bodyJson ?? null}
           onChange={onBodyChange}
           testid="editor-body"
-          toolbarPlacement={compact ? "bottom" : "top"}
+          compact={compact}
           onReferenceActivate={onReferenceActivate}
           registerInsertApi={setNoteEditorApi}
         />

@@ -10,6 +10,7 @@
   import { importFlow, closeImportDialog, createPastedNote } from "../lib/importFlow.svelte";
   import { tagsState } from "../lib/state.svelte";
   import FolderPickerDialog from "./FolderPickerDialog.svelte";
+  import ActionIcon from "./ActionIcon.svelte";
 
   let text = $state("");
   let confirmBtn = $state<HTMLButtonElement>();
@@ -152,14 +153,17 @@
       </div>
 
       <div class="modal-foot">
+        <!-- Mobile-Polish (5.5): m-swap — Desktop „Abbrechen“, Mobil X-Icon. -->
         <button
           type="button"
-          class="btn btn-outline"
+          class="btn btn-outline m-swap"
+          aria-label="Abbrechen"
           data-testid="paste-cancel"
           disabled={importFlow.busy}
           onclick={closeImportDialog}
         >
-          Abbrechen
+          <ActionIcon name="x" />
+          <span class="btn-text">Abbrechen</span>
         </button>
         <span class="spacer"></span>
         <button

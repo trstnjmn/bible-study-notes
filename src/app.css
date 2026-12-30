@@ -148,3 +148,20 @@ option {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* --- m-swap: Icon/Text-Swap auf Mobil (mobile-polish-einschub 5.1) -------
+   Buttons mit `m-swap` tragen ein Inline-Icon (ActionIcon → `.ico`) und
+   das Text-Label in `.btn-text`. Desktop zeigt den Text und versteckt
+   das Icon; `.app-shell.mobile` dreht es um: Icon sichtbar, Text
+   versteckt. `aria-label`/`title` bleiben am Button (Accessibility +
+   Desktop-Tooltips). Ausnahmen (Text überall): „Importieren“,
+   „Alle Daten löschen“ — sie bekommen gar keine `m-swap`-Klasse. */
+.m-swap .ico {
+  display: none;
+}
+.app-shell.mobile .m-swap .btn-text {
+  display: none;
+}
+.app-shell.mobile .m-swap .ico {
+  display: inline-block;
+}

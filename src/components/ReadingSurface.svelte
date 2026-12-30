@@ -2,12 +2,16 @@
   /**
    * Lesefläche für Bibelstellen (Task 8.7, OpenSpec bible-reader §7).
    *
-   * Drei Placement-Arten gemäß `settings.readerOpenIn` × Layout
-   * (`readerSurfaceFor`):
+   * Placement-Arten gemäß Geräte-Matrix (`readerSurfaceFor`,
+   * mobile-polish-einschub Decision 1):
    * - sidebar:    Spalte im Layout (AppShell-Raster), Seite Links/Rechts
    *               konfigurierbar, begrenzte Breite, Editor bleibt bedienbar
-   * - sidesheet:  Overlay-Sheet von der konfigurierten Seite (compact)
-   * - popup:      Bottom-Sheet (compact) bzw. Karte (desktop)
+   * - popup:      Bottom-Sheet (Einzelpane) bzw. Karte (Desktop)
+   * - topsheet:   Einschub von oben — auf dem Handy erzwungen, auf dem
+   *               Tablet der Geräte-Default; max. ~45 % Viewport, der
+   *               Notizbereich erhält die Höhe als Top-Offset (2.2)
+   * - sidesheet:  Overlay-Sheet; die Matrix wählt es nicht mehr, der
+   *               Rendering-Zweig bleibt bis zur Bereinigung erhalten
    *
    * Inhalt: Referenz, NWT-Vers-Text, Kapitel-Kontext, Position in der
    * Notiz-Referenzliste („1 von 2 Bibelstellen"), Kapitel vor/zurück,
@@ -29,7 +33,6 @@
   import { bibleVerseText, readingStateSet } from "../lib/api";
   import { insertBibleReference } from "../lib/noteEditor.svelte";
   import ImportHint from "./ImportHint.svelte";
-  import { dismissMobileKeyboard } from "../lib/mobileKeyboard";
   import { platform } from "../lib/platform.svelte";
   import {
     reading,
@@ -86,9 +89,6 @@
           document.activeElement instanceof HTMLElement
             ? document.activeElement
             : null;
-        // Auf Mobile die Soft-Tastatur schließen, damit das Popup frei
-        // sichtbar ist (#21); `restoreTo` bleibt fürs Schließen erhalten.
-        dismissMobileKeyboard();
       }
     } else if (wasOpen) {
       wasOpen = false;
@@ -96,6 +96,29 @@
       restoreTo = null;
       queueMicrotask(() => el?.focus?.());
     }
+  });
+
+  // --- Top-Sheet: Höhe messen → Verschiebe-Offset (2.2) ---------------------
+  // Das Sheet ist ein Full-Width-Overlay; der Notizbereich erhält seine
+  // Höhe als `reading.topsheetHeight` und schiebt sich nach unten (Design
+  // Decision 2). Gemessen per ResizeObserver (contentabhängige Höhe, nach
+  // 45vh gedeckelt); jsdom kennt ResizeObserver nicht — dort bleibt die
+  // Höhe 0 und der Offset entfällt (Tests setzen das Signal selbst).
+  let topsheetEl = $state<HTMLElement | null>(null);
+  let topsheetMeasured = $state(0);
+  $effect(() => {
+    const el = topsheetEl;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      topsheetMeasured = el.clientHeight;
+    });
+    ro.observe(el);
+    topsheetMeasured = el.clientHeight;
+    return () => ro.disconnect();
+  });
+  $effect(() => {
+    reading.topsheetHeight =
+      kind === "topsheet" && reading.open ? topsheetMeasured : 0;
   });
 
   // --- Escape schließt (Spec: Schließen-Steuerung) ---------------------------
@@ -535,6 +558,44 @@
     >
       {@render content()}
     </aside>
+  {:else if kind === "topsheet"}
+    <!-- Einschub von oben (Handy erzwungen, Tablet Geräte-Default):
+         full-width, oben verankert, Slide-in von oben. Der Notizbereich
+         erhält die Sheet-Höhe als Top-Offset und wird nicht verdeckt
+         (mobile-polish-einschub Decision 2). -->
+    <div
+      class="rs-scrim"
+      role="button"
+      tabindex="-1"
+      aria-label="Lesefläche schließen"
+      data-testid="reader-scrim"
+      onclick={closeReader}
+      onkeydown={(e) => {
+        if (e.key === "Enter" || e.key === " ") closeReader();
+      }}
+    ></div>
+    <div
+      class="rs rs-topsheet"
+      bind:this={topsheetEl}
+      data-testid="reader-surface"
+      data-surface="topsheet"
+    >
+      {@render content()}
+      <div class="rs-sheet-actions">
+        <button
+          type="button"
+          class="btn btn-outline"
+          data-testid="reader-copy"
+          onclick={() => void copyVerse()}>Text kopieren</button
+        >
+        <button
+          type="button"
+          class="btn btn-outline"
+          data-testid="reader-share"
+          onclick={shareVerse}>Teilen</button
+        >
+      </div>
+    </div>
   {:else if layout === "compact"}
     <!-- Popup im Einzelpane → Bottom-Sheet (Mockup phone-reader). -->
     <div
@@ -902,6 +963,51 @@
   .rs-sidesheet[data-side="left"] {
     left: 0;
     border-right: 1px solid var(--line);
+  }
+
+  /* --- Top-Sheet: Einschub von oben (Handy erzwungen, Tablet-Default) ------
+      Full-width, oben verankert, max. ~45 % Viewport mit innerem Scroll.
+      Slide-in von oben; `prefers-reduced-motion` blendet die Verschiebung
+      aus. Der Notizbereich schiebt sich per `reading.topsheetHeight` nach
+      unten nach (AppShell-Panes), das Sheet verdeckt ihn nicht. */
+  .rs-topsheet {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 26;
+    background: var(--panel);
+    border-radius: 0 0 20px 20px;
+    box-shadow: 0 14px 40px rgba(25, 32, 27, 0.18);
+    padding: 10px 16px 14px;
+    max-height: 45vh;
+    overflow-y: auto;
+    animation: rs-topsheet-in 220ms ease-out;
+  }
+  @keyframes rs-topsheet-in {
+    from {
+      transform: translateY(-100%);
+    }
+    to {
+      transform: translateY(0);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rs-topsheet {
+      animation: none;
+    }
+  }
+  .rs-topsheet .rs-head,
+  .rs-topsheet .rs-foot {
+    border: 0;
+    background: transparent;
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .rs-topsheet .rs-body {
+    padding-left: 0;
+    padding-right: 0;
+    overflow: visible;
   }
 
   /* --- Popup: Bottom-Sheet (compact) ---------------------------------------- */

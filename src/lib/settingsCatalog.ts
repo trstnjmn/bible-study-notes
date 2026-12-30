@@ -119,8 +119,8 @@ export const SETTINGS_CATALOG: CatalogEntry[] = [
     group: "bibelstellen",
     key: "readerOpenIn",
     title: "Öffnen in",
-    desc: "Wie Bibelstellen geöffnet werden: automatisch, Seitenleiste oder Popup.",
-    keywords: ["Öffnen", "Seitenleiste", "Popup", "Bibelstelle", "Reader", "anzeigen"],
+    desc: "Wie Bibelstellen geöffnet werden: Einschub oben, Seitenleiste oder Popup.",
+    keywords: ["Öffnen", "Einschub", "oben", "top", "Seitenleiste", "Popup", "Bibelstelle", "Reader", "anzeigen"],
   },
   {
     group: "bibelstellen",

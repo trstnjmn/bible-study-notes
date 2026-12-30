@@ -4,7 +4,13 @@
    * die Inline-Umbenennung im Baum, „Löschen“ öffnet die Lösch-Warnung
    * (DeleteFolderDialog). Muster: NoteContextMenu — Scrim für Klick
    * außerhalb, Escape schließt, Position wird an den Fensterrand geklemmt.
+   *
+   * Mobile-Polish (5.2): die Einträge sind `m-swap`-Buttons — Desktop
+   * zeigt den Text, `.app-shell.mobile` das Icon (Trash/Stift) statt
+   * Text; `aria-label` trägt den accessibility-Namen auf beiden Wegen.
    */
+  import ActionIcon from "./ActionIcon.svelte";
+
   let {
     x,
     y,
@@ -56,29 +62,25 @@
   <button
     type="button"
     role="menuitem"
-    class="ctx-item"
+    class="ctx-item m-swap"
+    aria-label="Umbenennen"
     bind:this={firstItem}
     data-testid="folder-ctx-rename"
     onclick={onRename}
   >
-    <svg class="ctx-ico" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z" />
-      <path d="M13.5 6.5l3 3" />
-    </svg>
-    Umbenennen
+    <ActionIcon name="pen" />
+    <span class="btn-text">Umbenennen</span>
   </button>
   <button
     type="button"
     role="menuitem"
-    class="ctx-item danger"
+    class="ctx-item danger m-swap"
+    aria-label="Löschen"
     data-testid="folder-ctx-delete"
     onclick={onDelete}
   >
-    <svg class="ctx-ico" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13" />
-      <path d="M10 11v6M14 11v6" />
-    </svg>
-    Löschen
+    <ActionIcon name="trash" />
+    <span class="btn-text">Löschen</span>
   </button>
 </div>
 
@@ -128,18 +130,17 @@
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
-  .ctx-ico {
+  /* ActionIcon ist eine Kind-Komponente ohne eigenen <style>: ihre Wurzel
+     bekommt KEINE Parent-Scope-Klasse (Svelte 5), daher muss diese Regel
+     :global sein (Muster wie SidebarNav .nav-item .ico). Größe/Stroke wie
+     das frühere .ctx-ico; Farbe gedämpft, danger rot (currentColor). */
+  :global(.ctx-item .ico) {
     width: 16px;
     height: 16px;
-    stroke: currentColor;
-    fill: none;
     stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    flex: none;
     color: var(--muted);
   }
-  .ctx-item.danger .ctx-ico {
+  :global(.ctx-item.danger .ico) {
     color: var(--danger);
   }
   @media (max-width: 1023px) {

@@ -160,8 +160,8 @@
 
 /* --- Formatierungs-Werkzeugleiste (Task 6.1) ------------------------------
    Desktop/Medium (Mockup common.css `.toolbar`): eigenständige, abgerundete
-   Leiste über dem Text. Phone (Mockup `.phone-toolbar`): volle Leiste unten
-   im Editor-Pane (sticky am Scroll-Boden). */
+   Leiste über dem Text. Phone (mobile-polish-einschub 4.1): volle Leiste
+   oben im Editor-Pane (`.editor-root.compact`). */
 .editor-toolbar {
   display: flex;
   align-items: center;
@@ -231,8 +231,9 @@
   font-family: Georgia, serif;
   font-size: 0.875rem;
 }
-/* „Bibelstelle einfügen“: Text wie im Mockup dezent rechts (Desktop),
-   unten (Phone) als Haupt-Button mit Kurzlabel. */
+/* „Bibelstelle einfügen": Text wie im Mockup dezent rechts (Desktop),
+   auf Phone (compact) als Haupt-Button mit Kurzlabel — Akzent-Regeln
+   siehe `.editor-root.compact` unten. */
 .editor-toolbar .insert-bible {
   display: inline-flex;
   align-items: center;
@@ -245,22 +246,28 @@
   color: var(--faint);
   white-space: nowrap;
 }
-/* Phone-Variante (Mockup phone-editor.html `.phone-toolbar`). */
-.editor-root.toolbar-bottom .editor-toolbar {
+/* Phone-Variante (mobile-polish-einschub 4.1, Design Decision 5): volle
+   Leiste oben im Editor-Pane — vergrößerte Touch-Ziele, Abschlusskante
+   unten; der Einfüge-Knopf bleibt der Akzent-Button (4.2: vor „Fett"). */
+.editor-root.compact .editor-toolbar {
   min-height: 46px;
   padding: 0 10px;
   background: var(--panel);
   border: 0;
-  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
   border-radius: 0;
   margin-bottom: 0;
 }
-.editor-root.toolbar-bottom .tool-btn {
+.editor-root.compact .tool-btn {
   min-width: 34px;
   min-height: 34px;
   border-radius: 9px;
 }
-.editor-root.toolbar-bottom .insert-bible {
+.editor-root.compact .insert-bible {
+  /* DOM-Reihenfolge bleibt (Knopf steht nach dem Spacer); auf Mobil
+     rutscht der Knopf via `order` ans Toolbar-Anfang — vor „Fett"
+     (mobile-polish-einschub 4.2). Desktop: keine Order-Änderung. */
+  order: -1;
   background: var(--accent);
   color: var(--on-accent);
   border-radius: 10px;
@@ -269,11 +276,11 @@
   box-shadow: var(--accent-shadow);
   font-size: 0.78125rem;
 }
-.editor-root.toolbar-bottom .insert-bible:hover {
+.editor-root.compact .insert-bible:hover {
   background: var(--accent-dark);
   color: var(--on-accent);
 }
-.editor-root.toolbar-bottom .insert-label-full {
+.editor-root.compact .insert-label-full {
   color: inherit;
 }
 
@@ -308,4 +315,10 @@
 .selection-toolbar button:disabled {
   opacity: 0.45;
   cursor: default;
+}
+/* Mobile-Polish (5.4): m-swap — Icon im Kopieren-Knopf zentrieren. */
+.selection-toolbar button.m-swap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }

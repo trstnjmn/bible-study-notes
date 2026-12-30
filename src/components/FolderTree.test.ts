@@ -194,6 +194,22 @@ describe("⋯-Menü", () => {
     );
   });
 
+  it("Menü-Einträge sind m-swap mit Icon, Text und aria-label (5.2)", async () => {
+    seedTree();
+    render(FolderTree);
+    await fireEvent.click(screen.getByTestId("folder-more-f1"));
+    const rename = screen.getByTestId("folder-ctx-rename");
+    const del = screen.getByTestId("folder-ctx-delete");
+    expect(rename.classList.contains("m-swap")).toBe(true);
+    expect(del.classList.contains("m-swap")).toBe(true);
+    expect(rename.querySelector('svg[data-icon="pen"]')).toBeTruthy();
+    expect(del.querySelector('svg[data-icon="trash"]')).toBeTruthy();
+    expect(rename.querySelector(".btn-text")?.textContent).toBe("Umbenennen");
+    expect(del.querySelector(".btn-text")?.textContent).toBe("Löschen");
+    expect(rename.getAttribute("aria-label")).toBe("Umbenennen");
+    expect(del.getAttribute("aria-label")).toBe("Löschen");
+  });
+
   it("„Löschen“ fordert die globale Lösch-Bestätigung an", async () => {
     seedTree();
     render(FolderTree);

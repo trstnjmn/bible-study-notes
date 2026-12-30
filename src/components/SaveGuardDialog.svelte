@@ -5,6 +5,7 @@
    * (common.css: modal-scrim/import-modal/modal-head/modal-foot).
    */
   import { ui, cancelPendingNav, discardPendingNav, savePendingNav } from "../lib/state.svelte";
+  import ActionIcon from "./ActionIcon.svelte";
 
   let primaryBtn = $state<HTMLButtonElement>();
 
@@ -43,8 +44,17 @@
         </div>
       </div>
       <div class="modal-foot">
-        <button type="button" class="btn btn-outline" data-testid="guard-cancel" onclick={cancelPendingNav}>
-          Abbrechen
+        <!-- Mobile-Polish (5.3): m-swap — Desktop-Text, Mobil Icon.
+             „Verwerfen" bleibt Text (nicht gemappt). -->
+        <button
+          type="button"
+          class="btn btn-outline m-swap"
+          aria-label="Abbrechen"
+          data-testid="guard-cancel"
+          onclick={cancelPendingNav}
+        >
+          <ActionIcon name="x" />
+          <span class="btn-text">Abbrechen</span>
         </button>
         <span class="spacer"></span>
         <button type="button" class="btn btn-danger-ghost" data-testid="guard-discard" onclick={discardPendingNav}>
@@ -52,12 +62,14 @@
         </button>
         <button
           type="button"
-          class="btn btn-primary"
+          class="btn btn-primary m-swap"
+          aria-label="Speichern"
           bind:this={primaryBtn}
           data-testid="guard-save"
           onclick={onSave}
         >
-          Speichern
+          <ActionIcon name="save" />
+          <span class="btn-text">Speichern</span>
         </button>
       </div>
     </div>

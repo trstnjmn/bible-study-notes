@@ -73,6 +73,12 @@ describe("UpdateSettings (Tasks 12.2–12.4)", () => {
     await checkUntilAvailable();
     await fireEvent.click(screen.getByTestId("update-install"));
     await screen.findByTestId("update-install-confirm");
+    // Mobile-Polish (5.3): m-swap — Desktop „Abbrechen", Mobil X-Icon.
+    const cancelBtn = screen.getByTestId("update-install-cancel-btn");
+    expect(cancelBtn.classList.contains("m-swap")).toBe(true);
+    expect(cancelBtn.querySelector('svg[data-icon="x"]')).toBeTruthy();
+    expect(cancelBtn.querySelector(".btn-text")?.textContent).toBe("Abbrechen");
+    expect(cancelBtn.getAttribute("aria-label")).toBe("Abbrechen");
     await fireEvent.click(screen.getByTestId("update-install-cancel-btn"));
     await vi.waitFor(() => {
       expect(screen.queryByTestId("update-install-confirm")).toBeNull();

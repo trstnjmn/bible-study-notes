@@ -195,6 +195,7 @@
     `layout-${layout}`,
     mobile && "mobile",
     mobile && keyboardOpen && "keyboard-open",
+    surface === "topsheet" && "reader-top",
     collapsed && "nav-collapsed",
     notesCollapsedActive && "notes-collapsed",
     surface === "sidebar"
@@ -503,5 +504,22 @@
      kommt sie über das `resize`-Signal wieder. */
   .app-shell.mobile.keyboard-open :global([data-testid="bottom-nav"]) {
     display: none;
+  }
+  /* Querformat-Entflechtung (mobile-polish-einschub 3.3, Design D4): im
+     Querformat belegen der Einschub (oben, max. 45 % Viewport) und die
+     Tastatur (unten) den Großteil des Bildschirms — Kopfzeile,
+     Werkzeugleiste und untere Leiste weichen, bis die Stelle oder die
+     Tastatur geschlossen wird, damit Bibeltext und Schreibzeile sichtbar
+     bleiben. Die `keyboard-open`-Klasse stammt aus dem bestehenden
+     Mechanismus (Viewport-Schrumpfung via `isKeyboardOpen`) und wird hier
+     auf den Top-Sheet-Kontext (`reader-top`) ausgedehnt; die untere Leiste
+     deckt bereits die Regel oben ab. */
+  @media (orientation: landscape) {
+    .app-shell.mobile.keyboard-open.reader-top[data-area="notizen"][data-compact-view="editor"]
+      :global(.editor-top),
+    .app-shell.mobile.keyboard-open.reader-top[data-area="notizen"][data-compact-view="editor"]
+      :global(.editor-toolbar) {
+      display: none;
+    }
   }
 </style>

@@ -20,7 +20,17 @@
   import FolderPickerDialog from "./FolderPickerDialog.svelte";
   import { platform } from "../lib/platform.svelte";
   import { currentLayout, isMobile } from "../lib/layout.svelte";
+  import { reading } from "../lib/reading.svelte";
   import type { NoteSummary } from "../lib/api";
+
+  // Top-Sheet (mobile-polish-einschub 2.2): solange der Einschub oben offen
+  // ist, schiebt sich die Liste um die Sheet-Höhe nach unten, statt
+  // verdeckt zu werden (Signal aus `reading`).
+  const topsheetOffset = $derived(
+    reading.topsheetHeight > 0
+      ? `padding-top: ${reading.topsheetHeight}px`
+      : "",
+  );
 
   // Einklapp-Toggle nur im Desktop-expanded-Layout (mobile-layout D4); in
   // medium/compact/mobil verborgen — dort ist die Liste immer sichtbar.
@@ -229,7 +239,12 @@
   });
 </script>
 
-<section class="note-list-pane" aria-label="Notizliste" data-testid="note-list">
+<section
+  class="note-list-pane"
+  aria-label="Notizliste"
+  data-testid="note-list"
+  style={topsheetOffset}
+>
   <header class="list-head">
     <h2 class="list-title">Notizen</h2>
     <div class="list-head-actions">

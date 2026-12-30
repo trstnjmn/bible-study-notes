@@ -9,6 +9,8 @@
    * Schließt über Escape oder Klick außerhalb (transparenter Scrim); die
    * Position wird an den Fensterrand geklemmt.
    */
+  import ActionIcon from "./ActionIcon.svelte";
+
   let {
     x,
     y,
@@ -58,34 +60,32 @@
   data-testid="note-context-menu"
 >
   <div class="ctx-title" aria-hidden="true">{noteTitle}</div>
+  <!-- Mobile-Polish (5.4): m-swap — Desktop „Verschieben nach …",
+       Mobil Pfeil-Icon; aria-label erhält den Namen. -->
   <button
     type="button"
     role="menuitem"
-    class="ctx-item"
+    class="ctx-item m-swap"
+    aria-label="Verschieben nach …"
     bind:this={firstItem}
     data-testid="ctx-move"
     onclick={onMove}
   >
-    <svg class="ctx-ico" viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        d="M3 8V6a2 2 0 0 1 2-2h4.5a2 2 0 0 1 1.4.6L12.4 6H19a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"
-      />
-      <path d="M9 13h7m-2.5-2.5L16 13l-2.5 2.5" />
-    </svg>
-    Verschieben nach …
+    <ActionIcon name="arrow" />
+    <span class="btn-text">Verschieben nach …</span>
   </button>
+  <!-- Mobile-Polish (5.4): m-swap — Desktop „Kopieren nach …", Mobil
+       Kopier-Icon; aria-label erhält den Namen. -->
   <button
     type="button"
     role="menuitem"
-    class="ctx-item"
+    class="ctx-item m-swap"
+    aria-label="Kopieren nach …"
     data-testid="ctx-copy"
     onclick={onCopy}
   >
-    <svg class="ctx-ico" viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="9" y="9" width="11" height="11" rx="2" />
-      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-    </svg>
-    Kopieren nach …
+    <ActionIcon name="copy" />
+    <span class="btn-text">Kopieren nach …</span>
   </button>
 </div>
 
@@ -141,15 +141,13 @@
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
-  .ctx-ico {
+  /* ActionIcon ist eine Kind-Komponente ohne eigenen <style>: ihre Wurzel
+     bekommt KEINE Parent-Scope-Klasse (Svelte 5), daher :global (Muster
+     FolderTreeMenu). Größe/Stroke wie das frühere .ctx-ico (5.4). */
+  :global(.ctx-item .ico) {
     width: 16px;
     height: 16px;
-    stroke: currentColor;
-    fill: none;
     stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    flex: none;
     color: var(--muted);
   }
   @media (max-width: 1023px) {

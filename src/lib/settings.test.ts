@@ -170,3 +170,30 @@ describe("resetSettings (Task 5.5, nach Delete-all)", () => {
     expect(localStorage.getItem("bnotes.settings.v1")).toBeNull();
   });
 });
+
+describe("readerOpenIn: topsheet (mobile-polish-einschub 1.1)", () => {
+  it("topsheet ist gültig, persistiert und übersteht loadSettings", async () => {
+    const { adapter } = memoryAdapter();
+    setSettingsAdapter(adapter);
+    setSetting("readerOpenIn", "topsheet");
+    expect(settings.readerOpenIn).toBe("topsheet");
+    await initSettings(adapter);
+    expect(settings.readerOpenIn).toBe("topsheet");
+  });
+
+  it("„auto“ (Legacy) und „sidebar“/„popup“ bleiben gültig", () => {
+    for (const value of ["auto", "sidebar", "popup", "topsheet"] as const) {
+      const result = sanitize({ readerOpenIn: value });
+      expect(result.readerOpenIn).toBe(value);
+    }
+  });
+
+  it("unbekannte Werte fallen wie bisher auf den Default „auto“ zurück", async () => {
+    const { adapter } = memoryAdapter({
+      readerOpenIn: "galaxy" as unknown as SettingsState["readerOpenIn"],
+    });
+    await initSettings(adapter);
+    expect(settings.readerOpenIn).toBe("auto");
+    expect(SETTINGS_DEFAULTS.readerOpenIn).toBe("auto");
+  });
+});

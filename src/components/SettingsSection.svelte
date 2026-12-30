@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { registerNavUpHandler, setActiveArea } from "../lib/state.svelte";
-  import { currentLayout } from "../lib/layout.svelte";
+  import { currentLayout, isMobile } from "../lib/layout.svelte";
   import {
     groupsBySection,
     groupLabel,
@@ -34,6 +34,8 @@
 
   const layout = $derived(currentLayout());
   const compact = $derived(layout === "compact");
+  /** Handy (Android + compact): Surface erzwungen Einschub oben (mobile-polish 1.2). */
+  const phone = $derived(isMobile() && compact);
 
   /** Aktive Gruppe; Darstellung ist Vorgabe (AppShell-Test,Mockup-Reihenfolge). */
   let activeGroup = $state<GroupId>("darstellung");
@@ -44,7 +46,25 @@
 
   const sections = $derived(groupsBySection(platform()));
   const searching = $derived(query.trim().length > 0);
-  const results = $derived(searching ? searchSettings(query, platform()) : []);
+
+  /**
+   * Surface-Zeilen ohne Wirkung auf dem Handy (mobile-polish-einschub 1.2):
+   * die Öffnungsart ist dort erzwungen Einschub oben, Seitenleiste und
+   * Breite gelten nicht. Auf Tablet und Desktop bleiben alle drei Zeilen
+   * wirksam und erscheinen weiterhin in Suche und Kartenvorschau.
+   */
+  const PHONE_INEFFECTIVE_KEYS = new Set([
+    "readerOpenIn",
+    "readerSidebarSide",
+    "readerSidebarWidth",
+  ]);
+  function visibleOnPhone(entry: CatalogEntry): boolean {
+    return !(phone && PHONE_INEFFECTIVE_KEYS.has(entry.key));
+  }
+
+  const results = $derived(
+    searching ? searchSettings(query, platform()).filter(visibleOnPhone) : [],
+  );
 
   /** Kartenliste im Compact-Layout: Desktop-Gruppen unter Android ausblenden
    *  (add-android-build Task 2.3); dieselbe Regel wie in groupsBySection. */
@@ -95,6 +115,7 @@
     normal: "Normal",
     weit: "Weit",
     auto: "Automatisch",
+    topsheet: "Einschub oben",
     sidebar: "Seitenleiste",
     popup: "Popup",
     left: "Links",
@@ -131,7 +152,10 @@
    *  dieselbe Regel wie in searchSettings (add-android-build Task 2.3). */
   function previewEntries(group: GroupId): CatalogEntry[] {
     return SETTINGS_CATALOG.filter(
-      (e) => e.group === group && (platform() === "desktop" || !e.desktopOnly),
+      (e) =>
+        e.group === group &&
+        (platform() === "desktop" || !e.desktopOnly) &&
+        visibleOnPhone(e),
     ).slice(0, 3);
   }
 

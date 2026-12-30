@@ -114,7 +114,7 @@ fn registry() -> BTreeMap<&'static str, SettingSpec> {
         "readerOpenIn",
         SettingSpec {
             default: "\"auto\"",
-            validate: one_of(&["auto", "sidebar", "popup"], "Öffnen in"),
+            validate: one_of(&["auto", "sidebar", "popup", "topsheet"], "Öffnen in"),
         },
     );
     m.insert(

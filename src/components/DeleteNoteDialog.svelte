@@ -4,6 +4,7 @@
    * Bestätigung entfernen. Optik nach docs/mockups (Modal-Klassen).
    */
   import { ui, notes, cancelDeleteNote, confirmDeleteNote } from "../lib/state.svelte";
+  import ActionIcon from "./ActionIcon.svelte";
 
   let primaryBtn = $state<HTMLButtonElement>();
 
@@ -47,18 +48,30 @@
         </div>
       </div>
       <div class="modal-foot">
-        <button type="button" class="btn btn-outline" data-testid="delete-cancel" onclick={cancelDeleteNote}>
-          Abbrechen
-        </button>
-        <span class="spacer"></span>
+        <!-- Mobile-Polish (5.3): m-swap — Desktop „Abbrechen", Mobil X-Icon. -->
         <button
           type="button"
-          class="btn btn-danger"
+          class="btn btn-outline m-swap"
+          aria-label="Abbrechen"
+          data-testid="delete-cancel"
+          onclick={cancelDeleteNote}
+        >
+          <ActionIcon name="x" />
+          <span class="btn-text">Abbrechen</span>
+        </button>
+        <span class="spacer"></span>
+        <!-- Mobile-Polish (5.2): m-swap — Desktop „Löschen", Mobil Trash-
+             Icon; aria-label erhält den Namen bei verstecktem Text. -->
+        <button
+          type="button"
+          class="btn btn-danger m-swap"
+          aria-label="Löschen"
           bind:this={primaryBtn}
           data-testid="delete-confirm"
           onclick={onDelete}
         >
-          Löschen
+          <ActionIcon name="trash" />
+          <span class="btn-text">Löschen</span>
         </button>
       </div>
     </div>

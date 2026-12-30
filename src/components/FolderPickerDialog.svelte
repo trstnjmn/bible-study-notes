@@ -1,6 +1,7 @@
 <script lang="ts">
   import { moveNoteToFolder, copyNoteToFolder } from "../lib/state.svelte";
   import FolderPicker from "./FolderPicker.svelte";
+  import ActionIcon from "./ActionIcon.svelte";
 
   /**
    * Ordner-Ziel-Auswahl (add-note-folders Task 4.2/5.1) in zwei Formen:
@@ -125,24 +126,33 @@
         {/if}
       </div>
       <div class="modal-foot">
+        <!-- Mobile-Polish (5.3): m-swap — Desktop „Abbrechen", Mobil X-Icon. -->
         <button
           type="button"
-          class="btn btn-outline"
+          class="btn btn-outline m-swap"
+          aria-label="Abbrechen"
           data-testid="folder-picker-cancel"
           onclick={() => onDone?.()}
         >
-          Abbrechen
+          <ActionIcon name="x" />
+          <span class="btn-text">Abbrechen</span>
         </button>
         <span class="spacer"></span>
+        <!-- Mobile-Polish (5.5): m-swap — Desktop „Verschieben“/„Kopieren“,
+             Mobil Pfeil-/Kopier-Icon; Label und aria-label folgen dem Modus. -->
         <button
           type="button"
-          class="btn btn-primary"
+          class="btn btn-primary m-swap"
           bind:this={confirmBtn}
           disabled={busy}
+          aria-label={mode === "move" ? "Verschieben" : "Kopieren"}
           data-testid="folder-picker-confirm"
           onclick={confirm}
         >
-          {mode === "move" ? "Verschieben" : "Kopieren"}
+          <ActionIcon name={mode === "move" ? "arrow" : "copy"} />
+          <span class="btn-text">
+            {mode === "move" ? "Verschieben" : "Kopieren"}
+          </span>
         </button>
       </div>
     </div>

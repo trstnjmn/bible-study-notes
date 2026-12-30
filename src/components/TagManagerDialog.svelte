@@ -14,6 +14,7 @@
     ui,
     setTagManagerOpen,
   } from "../lib/state.svelte";
+  import ActionIcon from "./ActionIcon.svelte";
 
   let newName = $state("");
   let error = $state<string | null>(null);
@@ -153,11 +154,28 @@
               {/if}
             </p>
             <div class="confirm-actions">
-              <button type="button" class="btn btn-outline" data-testid="tag-delete-cancel" onclick={cancelDelete}>
-                Abbrechen
+              <!-- Mobile-Polish (5.3): m-swap — Desktop „Abbrechen", Mobil X-Icon. -->
+              <button
+                type="button"
+                class="btn btn-outline m-swap"
+                aria-label="Abbrechen"
+                data-testid="tag-delete-cancel"
+                onclick={cancelDelete}
+              >
+                <ActionIcon name="x" />
+                <span class="btn-text">Abbrechen</span>
               </button>
-              <button type="button" class="btn btn-danger" data-testid="tag-delete-confirm-btn" onclick={confirmDelete}>
-                Kategorie löschen
+              <!-- Mobile-Polish (5.2): m-swap — Desktop „Kategorie löschen",
+                   Mobil Trash-Icon; aria-label erhält den Namen. -->
+              <button
+                type="button"
+                class="btn btn-danger m-swap"
+                aria-label="Kategorie löschen"
+                data-testid="tag-delete-confirm-btn"
+                onclick={confirmDelete}
+              >
+                <ActionIcon name="trash" />
+                <span class="btn-text">Kategorie löschen</span>
               </button>
             </div>
           </div>
@@ -180,8 +198,17 @@
             bind:this={createInput}
             data-testid="tag-new-input"
           />
-          <button type="submit" class="btn btn-primary" data-testid="tag-create" disabled={busy || !newName.trim()}>
-            Anlegen
+          <!-- Mobile-Polish (5.2): m-swap — Desktop „Anlegen", Mobil Plus-
+               Icon; aria-label erhält den Namen bei verstecktem Text. -->
+          <button
+            type="submit"
+            class="btn btn-primary m-swap"
+            aria-label="Anlegen"
+            data-testid="tag-create"
+            disabled={busy || !newName.trim()}
+          >
+            <ActionIcon name="plus" />
+            <span class="btn-text">Anlegen</span>
           </button>
         </form>
 
@@ -213,11 +240,27 @@
                       bind:value={renameValue}
                       data-testid={`tag-rename-input-${tag.id}`}
                     />
-                    <button type="submit" class="btn btn-outline btn-sm" data-testid={`tag-rename-save-${tag.id}`} disabled={busy || !renameValue.trim()}>
-                      Speichern
+                    <!-- Mobile-Polish (5.3): m-swap — Desktop-Text, Mobil
+                         Icon; aria-label erhält den Namen. -->
+                    <button
+                      type="submit"
+                      class="btn btn-outline btn-sm m-swap"
+                      aria-label="Speichern"
+                      disabled={busy || !renameValue.trim()}
+                      data-testid={`tag-rename-save-${tag.id}`}
+                    >
+                      <ActionIcon name="save" />
+                      <span class="btn-text">Speichern</span>
                     </button>
-                    <button type="button" class="btn btn-outline btn-sm" data-testid={`tag-rename-cancel-${tag.id}`} onclick={cancelRename}>
-                      Abbrechen
+                    <button
+                      type="button"
+                      class="btn btn-outline btn-sm m-swap"
+                      aria-label="Abbrechen"
+                      data-testid={`tag-rename-cancel-${tag.id}`}
+                      onclick={cancelRename}
+                    >
+                      <ActionIcon name="x" />
+                      <span class="btn-text">Abbrechen</span>
                     </button>
                   </form>
                 {:else}
@@ -225,23 +268,29 @@
                   <span class="tag-count" data-testid={`tag-count-${tag.id}`}>
                     {countFor(tag.id)} {noteWord(countFor(tag.id))}
                   </span>
+                  <!-- Mobile-Polish (5.2): m-swap — Desktop-Text, Mobil
+                       Stift-Icon; aria-label (mit Kategoriename) bleibt. -->
                   <button
                     type="button"
-                    class="btn btn-outline btn-sm"
+                    class="btn btn-outline btn-sm m-swap"
                     aria-label={`Kategorie „${tag.name}“ umbenennen`}
                     data-testid={`tag-rename-${tag.id}`}
                     onclick={() => startRename(tag.id, tag.name)}
                   >
-                    Umbenennen
+                    <ActionIcon name="pen" />
+                    <span class="btn-text">Umbenennen</span>
                   </button>
+                  <!-- Mobile-Polish (5.2): m-swap — Desktop-Text, Mobil
+                       Trash-Icon; aria-label (mit Kategoriename) bleibt. -->
                   <button
                     type="button"
-                    class="btn btn-outline btn-sm danger-text"
+                    class="btn btn-outline btn-sm danger-text m-swap"
                     aria-label={`Kategorie „${tag.name}“ löschen`}
                     data-testid={`tag-delete-${tag.id}`}
                     onclick={() => askDelete(tag.id)}
                   >
-                    Löschen
+                    <ActionIcon name="trash" />
+                    <span class="btn-text">Löschen</span>
                   </button>
                 {/if}
               </li>
@@ -252,8 +301,17 @@
 
       <div class="modal-foot">
         <span class="spacer"></span>
-        <button type="button" class="btn btn-primary" data-testid="tag-manager-done" onclick={() => setTagManagerOpen(false)}>
-          Fertig
+        <!-- Mobile-Polish (5.3): m-swap — Desktop „Fertig", Mobil
+             Haken-Icon; aria-label erhält den Namen. -->
+        <button
+          type="button"
+          class="btn btn-primary m-swap"
+          aria-label="Fertig"
+          data-testid="tag-manager-done"
+          onclick={() => setTagManagerOpen(false)}
+        >
+          <ActionIcon name="check" />
+          <span class="btn-text">Fertig</span>
         </button>
       </div>
     </div>

@@ -457,6 +457,12 @@ describe("Werkzeugleiste: Link (Task 4.2)", () => {
     await fireEvent.click(screen.getByTestId("link-apply"));
     expect(editor.querySelector("p a")).toBeNull();
     expect(screen.getByTestId("link-prompt")).toBeTruthy(); // bleibt offen
+    // Mobile-Polish (5.5): m-swap-Vertrag — Desktop „Abbrechen", Mobil X-Icon.
+    const cancel = screen.getByTestId("link-cancel");
+    expect(cancel.classList.contains("m-swap")).toBe(true);
+    expect(cancel.querySelector('svg[data-icon="x"]')).toBeTruthy();
+    expect(cancel.querySelector(".btn-text")?.textContent).toBe("Abbrechen");
+    expect(cancel.getAttribute("aria-label")).toBe("Abbrechen");
     await fireEvent.click(screen.getByTestId("link-cancel"));
     expect(screen.queryByTestId("link-prompt")).toBeNull();
   });
@@ -507,5 +513,72 @@ describe("Undo/Redo per Tastenkombination (#24)", () => {
     expect(h1.getAttribute("aria-pressed")).toBe("true");
     await press(editor, "z");
     expect(h1.getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task 3.2: Editor-Fokus-Schutz — `inputmode="none"`-Trick (Design Decision 3)
+// ---------------------------------------------------------------------------
+
+describe("Editor-Fokus-Schutz: inputmode-Sperre (3.2)", () => {
+  /** Viewport-Höhe setzen → simuliert Soft-Tastatur auf/zu (`isKeyboardOpen`). */
+  function setViewportHeight(px: number): void {
+    Object.defineProperty(window, "innerHeight", {
+      value: px,
+      configurable: true,
+      writable: true,
+    });
+  }
+
+  beforeEach(() => {
+    platformState.kind = "android";
+    // Tastatur zu: jsdom screen.height=768, Schwelle 768-120=648, 768 ist nicht darunter.
+    setViewportHeight(768);
+  });
+
+  it("Toolbar-Tap setzt inputmode=none, Tipp in den Text hebt es auf", async () => {
+    render(RichTextEditor, { props: { value: docWithText("Hallo Welt") } });
+    await waitMounted();
+    const editor = screen.getByTestId("rich-editor");
+
+    // Tap außerhalb des Editor-Texts (Werkzeugleiste) → Sperre.
+    await fireEvent.pointerDown(screen.getByTestId("editor-toolbar"));
+    expect(editor.getAttribute("inputmode")).toBe("none");
+
+    // Nächster Tipp in den Text → Sperre wieder weg.
+    await fireEvent.pointerDown(editor.querySelector("p")!);
+    expect(editor.hasAttribute("inputmode")).toBe(false);
+  });
+
+  it("Tipp auf eine fertige Bibelstelle hält die Tastatur zu (Sperre)", async () => {
+    render(RichTextEditor, {
+      props: { value: docWithText("Psalm 37:10 lesen") },
+    });
+    await vi.waitFor(() => expect(refSpans().length).toBe(1));
+    const editor = screen.getByTestId("rich-editor");
+
+    await fireEvent.pointerDown(refSpans()[0]);
+    expect(editor.getAttribute("inputmode")).toBe("none");
+  });
+
+  it("bei offener Tastatur bleibt das Attribut weg (kein Wettlauf)", async () => {
+    // Tastatur offen: Viewport schrumpft deutlich unter die Displayhöhe.
+    setViewportHeight(400);
+    render(RichTextEditor, { props: { value: docWithText("Hallo Welt") } });
+    await waitMounted();
+    const editor = screen.getByTestId("rich-editor");
+
+    await fireEvent.pointerDown(screen.getByTestId("editor-toolbar"));
+    expect(editor.hasAttribute("inputmode")).toBe(false);
+  });
+
+  it("auf Desktop greift die Sperre nicht", async () => {
+    platformState.kind = "desktop";
+    render(RichTextEditor, { props: { value: docWithText("Hallo Welt") } });
+    await waitMounted();
+    const editor = screen.getByTestId("rich-editor");
+
+    await fireEvent.pointerDown(screen.getByTestId("editor-toolbar"));
+    expect(editor.hasAttribute("inputmode")).toBe(false);
   });
 });

@@ -14,7 +14,7 @@
 import type { ReferenceBody } from "./referenceEngine";
 import { book as bookInfo, formatReference } from "./referenceEngine";
 import { settings } from "./settings.svelte";
-import { currentLayout, type Layout } from "./layout.svelte";
+import { currentLayout, isMobile, type Layout } from "./layout.svelte";
 
 /** Aktive Bibelstelle: Buch + Kapitel + Vers-Spanne (null = Kapitel-only). */
 export interface ReadingRef {
@@ -33,8 +33,14 @@ export interface NoteRefEntry {
   body: ReferenceBody;
 }
 
-/** Lesefläche-Arten gemäß settings.readerOpenIn × Layout (Spec §7). */
-export type ReaderSurfaceKind = "sidebar" | "popup" | "sidesheet";
+/**
+ * Lesefläche-Arten. `topsheet` (mobile-polish-einschub Decision 1): der
+ * Einschub von oben, auf dem Handy erzwungen und auf dem Tablet der
+ * Geräte-Default. `sidesheet` bleibt als Rendering-Art erhalten, wird von
+ * der Matrix aber nicht mehr gewählt (Handy → topsheet, Desktop-Compact →
+ * eingebettete Seitenleiste).
+ */
+export type ReaderSurfaceKind = "sidebar" | "popup" | "sidesheet" | "topsheet";
 
 export const reading = $state({
   /** Flach offen (Surface sichtbar). */
@@ -47,6 +53,12 @@ export const reading = $state({
   noteRefs: [] as NoteRefEntry[],
   /** Index der aktiven Stelle in noteRefs (-1 = aus dem Bibel-Bereich). */
   noteRefIndex: -1,
+  /**
+   * Gemessene Höhe des offenen Top-Sheets (mobile-polish-einschub 2.2):
+   * der Notizbereich schiebt sich daruber nach unten, statt vom Sheet
+   * verdeckt zu werden. 0, solange kein Top-Sheet misst.
+   */
+  topsheetHeight: 0,
 });
 
 /** Die formatierte Aktiv-Referenz (Kurz/Lang nach Einstellung). */
@@ -91,6 +103,9 @@ export function openReference(
 /** Surface schließen (Escape, Klick außen, Close-Kontrolle). */
 export function closeReader(): void {
   reading.open = false;
+  // Top-Sheet-Offset sofort zurücknehmen — auch wenn die Surface durch einen
+  // Area-Wechsel clean unmountet, ohne den Mess-Effekt laufen zu lassen.
+  reading.topsheetHeight = 0;
 }
 
 /** Referenzliste der Notiz aktualisieren (ohne offenes Surface). */
@@ -172,19 +187,29 @@ export function chapterNavBounds(): {
 }
 
 /**
- * Welche Lesefläche wählt `settings.readerOpenIn` im aktuellen Layout?
- * (Spec §7: Automatisch/Seitenleiste/Popup × compact/medium/expanded.)
+ * Welche Lesefläche gilt für `settings.readerOpenIn` auf diesem Gerät?
+ * (mobile-polish-einschub Decision 1; die UI-Option „Automatisch“ entfällt,
+ * `auto` bleibt als Legacy-Persistenzwert gültig.)
+ *
+ * - Desktop: `sidebar`/`popup` wie gespeichert; `auto` (Legacy) und ein
+ *   gespeichertes `topsheet` fallen auf die Seitenleiste zurück — kein
+ *   layoutabhängiges Popup mehr, auch nicht im schmalen Fenster.
+ * - Android-Handy (`isMobile()` + Einzelpane-Breite): der Einschub oben ist
+ *   erzwungen, jede gespeicherte Wahl wird ignoriert. Im Querformat ist ein
+ *   Handy nicht von einem Tablet unterscheidbar; `auto` führt dort über den
+ *   Tablet-Pfad ohnehin zum Einschub oben.
+ * - Android-Tablet: `auto`/`topsheet` → Einschub oben (Geräte-Default),
+ *   `sidebar`/`popup` wie gespeichert.
  */
 export function readerSurfaceFor(layout: Layout = currentLayout()): ReaderSurfaceKind {
   const mode = settings.readerOpenIn;
-  if (mode === "popup") return "popup";
-  if (mode === "sidebar") {
-    // Seitenleiste erzwingen: im Einzelpane wird daraus ein Side-Sheet.
-    return layout === "compact" ? "sidesheet" : "sidebar";
+  if (!isMobile()) {
+    return mode === "popup" ? "popup" : "sidebar";
   }
-  // Automatisch: compact → Popup/Bottom-Sheet; Expanded (und Tablet-
-  // Landscape, das expanded ist) → Seitenleiste im Layout.
-  return layout === "expanded" ? "sidebar" : "popup";
+  if (layout === "compact") return "topsheet";
+  if (mode === "sidebar") return "sidebar";
+  if (mode === "popup") return "popup";
+  return "topsheet";
 }
 
 /** Breite der Seitenleiste in px — begrenzt, damit der Editor bleibt. */
