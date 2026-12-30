@@ -1,12 +1,20 @@
 #!/usr/bin/env node
 /**
- * Versions-Synchron-Prüfung (OpenSpec task 12.1).
+ * Versions-Synchron-Prüfung (OpenSpec task 12.1, erweitert um den
+ * Versions-Bug-Fix Dez 2026).
  *
  * Die App-Version muss in allen drei Stellen identisch sein, sonst meldet
  * der Updater falsche Stände oder Release-Artefakte passen nicht zusammen:
- *   1. package.json          (Frontend, APP_VERSION)
+ *   1. package.json          (Frontend, Quelle des Define-Werts)
  *   2. src-tauri/Cargo.toml  (Rust-Crate, env!("CARGO_PKG_VERSION"))
  *   3. src-tauri/tauri.conf.json (Bundler + Tauri-App-Version)
+ *
+ * Zusätzlich prüft checkVersionSource strukturell, dass
+ * src/lib/version.ts die Version zur Build-Zeit per `__APP_VERSION__`-
+ * Define (vite.config.ts) bezieht und keine Literal-Version hardcodet —
+ * genau das war die Root Cause des Bugs, bei dem die Anzeige immer
+ * „0.1.0" zeigte und der Updater deshalb dauerhaft „Update verfügbar"
+ * meldete.
  *
  * Die reinen Vergleichslogik ist exportiert, damit Tests sie ohne
  * Dateisystem-Zugriff prüfen können (Pass- und Fehlerfälle).
@@ -73,6 +81,28 @@ export function findMismatches(v) {
   return out;
 }
 
+/**
+ * Strukturelle Prüfung von src/lib/version.ts: Die Version muss zur
+ * Build-Zeit per `__APP_VERSION__`-Define (vite.config.ts) kommen; ein
+ * hartes Semver-Literal wäre der alte Bug (Anzeige immer „0.1.0").
+ * @param {string} versionTs Inhalt von src/lib/version.ts
+ * @returns {string[]} Liste von Verstößen (leer = ok).
+ */
+export function checkVersionSource(versionTs) {
+  const errors = [];
+  if (!/__APP_VERSION__/.test(versionTs)) {
+    errors.push(
+      "src/lib/version.ts bezieht APP_VERSION nicht aus __APP_VERSION__ (Vite-Define aus package.json).",
+    );
+  }
+  if (/APP_VERSION[^=\n]*=\s*"\d/.test(versionTs)) {
+    errors.push(
+      "src/lib/version.ts hardcodet eine Literal-Version — die Version kommt zur Build-Zeit aus package.json.",
+    );
+  }
+  return errors;
+}
+
 /** CLI-Einstieg: liest die echten Dateien und meldet Abweichungen. */
 function main() {
   const texts = {
@@ -80,7 +110,14 @@ function main() {
     cargo: readFileSync(join(ROOT, "src-tauri", "Cargo.toml"), "utf8"),
     tauriConf: readFileSync(join(ROOT, "src-tauri", "tauri.conf.json"), "utf8"),
   };
-  const mismatches = findMismatches(extractVersions(texts));
+  const versionSrc = readFileSync(
+    join(ROOT, "src", "lib", "version.ts"),
+    "utf8",
+  );
+  const mismatches = [
+    ...findMismatches(extractVersions(texts)),
+    ...checkVersionSource(versionSrc),
+  ];
   if (mismatches.length > 0) {
     console.error("Versions-Prüfung FEHLGESCHLAGEN:");
     for (const m of mismatches) console.error("  - " + m);

@@ -17,3 +17,9 @@ export function extractVersions(texts: {
 }): ExtractedVersions;
 
 export function findMismatches(v: ExtractedVersions): string[];
+
+/**
+ * Strukturelle Prüfung von src/lib/version.ts (kein Literal, aber
+ * `__APP_VERSION__`-Define). Leer = ok.
+ */
+export function checkVersionSource(versionTs: string): string[];

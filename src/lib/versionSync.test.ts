@@ -6,7 +6,12 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { extractVersions, findMismatches } from "../../scripts/version-sync.mjs";
+import {
+  checkVersionSource,
+  extractVersions,
+  findMismatches,
+} from "../../scripts/version-sync.mjs";
+import { APP_VERSION } from "./version";
 
 const PKG = (v: string) => JSON.stringify({ name: "bible-study-notes", version: v });
 const TAURI = (v: string) => JSON.stringify({ productName: "Bible Study Notes", version: v });
@@ -66,5 +71,51 @@ describe("Versions-Synchron-Prüfung (Task 12.1)", () => {
     const tauriConf = readFileSync(join(root, "src-tauri", "tauri.conf.json"), "utf8");
     const v = extractVersions({ pkg, cargo, tauriConf });
     expect(findMismatches(v)).toEqual([]);
+  });
+
+  it("version.ts nutzt den Define und hardcodet keine Literal-Version (Smoke-Test)", () => {
+    const versionSrc = readFileSync(
+      join(process.cwd(), "src", "lib", "version.ts"),
+      "utf8",
+    );
+    expect(checkVersionSource(versionSrc)).toEqual([]);
+  });
+});
+
+describe("checkVersionSource (Versions-Bug-Fix Dez 2026)", () => {
+  const GUT = [
+    "/** Kommentar. */",
+    "declare const __APP_VERSION__: string;",
+    "",
+    "export const APP_VERSION: string = __APP_VERSION__;",
+    "",
+  ].join("\n");
+
+  it("Define-Bezug ohne Literal gilt als ok", () => {
+    expect(checkVersionSource(GUT)).toEqual([]);
+  });
+
+  it("eine hardcodierte Literal-Version wird gemeldet", () => {
+    // Der alte Bug-Stand verstößt gegen beide Regeln (kein Define,
+    // dafür ein Literal); gemeldet werden beide.
+    const alt = 'export const APP_VERSION = "0.1.0";\n';
+    const errors = checkVersionSource(alt);
+    expect(errors.some((e) => e.includes("Literal-Version"))).toBe(true);
+  });
+
+  it("fehlender Define wird gemeldet", () => {
+    const alt = "export const APP_VERSION: string = process?.env?.X ?? \"1\";\n";
+    const errors = checkVersionSource(alt);
+    expect(errors.some((e) => e.includes("__APP_VERSION__"))).toBe(true);
+  });
+
+  it("APP_VERSION entspricht der Version in package.json (Define-Bezug)", () => {
+    // Vitest erhält denselben Define wie der Build (vite.config.ts liest
+    // package.json); fehlt der Define, wirft der Import schon einen
+    // ReferenceError. Diese Assertion fängt jede Diveranz ab.
+    const pkg = JSON.parse(
+      readFileSync(join(process.cwd(), "package.json"), "utf8"),
+    ) as { version: string };
+    expect(APP_VERSION).toBe(pkg.version);
   });
 });
