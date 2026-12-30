@@ -12,7 +12,9 @@
  *   die rekursive Summe.
  * - Suche füllt flach über alle Ordner (Karten mit Ordner-Label), der
  *   Tag-Filter verengt im Drill-down die Direkt-Notizen.
- * - Views-Umschalter Grid/Liste (Default geräteabhängig, Wahl persistiert).
+ * - Views-Umschalter Grid/Liste im ⋯-Menü (Default geräteabhängig, Wahl
+ *   persistiert); dort auch „Neuer Ordner" (Inline-Zeile) und
+ *   „Kategorien verwalten" (Dez 2026, Kopf entschlacken).
  * - Ordner-⋯-Menü (FolderTreeMenu): Umbenennen (Inline), Farbe (Swatch-
  *   Palette), „Neuer Unterordner …" (Inline, navigiert hinein), Löschen.
  * - Mehrfachauswahl (Task 5.1, Design D8): Mode-Schalter, Ctrl/Cmd-Klick und
@@ -289,23 +291,27 @@ describe("Tag-Filter", () => {
   });
 });
 
-describe("Views-Umschalter", () => {
+describe("Views-Umschalter im ⋯-Menü", () => {
   it("Desktop-Default ist Raster; Umschalten auf Liste persistiert", async () => {
     await seed({ title: "X" });
     await renderExplorer();
-    expect(screen.getByTestId("view-mode-grid").getAttribute("aria-pressed")).toBe(
+    expect(screen.getByTestId("note-cards").className).toContain("notes-grid");
+    await fireEvent.click(screen.getByTestId("explorer-more"));
+    expect(screen.getByTestId("view-mode-grid").getAttribute("aria-checked")).toBe(
       "true",
     );
-    expect(screen.getByTestId("view-mode-list").getAttribute("aria-pressed")).toBe(
+    expect(screen.getByTestId("view-mode-list").getAttribute("aria-checked")).toBe(
       "false",
     );
-    expect(screen.getByTestId("note-cards").className).toContain("notes-grid");
 
     await fireEvent.click(screen.getByTestId("view-mode-list"));
     await vi.waitFor(() =>
       expect(localStorage.getItem(VIEW_MODE_KEY)).toBe("list"),
     );
-    expect(screen.getByTestId("view-mode-list").getAttribute("aria-pressed")).toBe(
+    // Die Wahl schließt das Menü; erneut öffnen zeigt den Haken auf „Liste".
+    expect(screen.queryByTestId("view-mode-list")).toBeNull();
+    await fireEvent.click(screen.getByTestId("explorer-more"));
+    expect(screen.getByTestId("view-mode-list").getAttribute("aria-checked")).toBe(
       "true",
     );
     expect(screen.getByTestId("note-cards").className).toContain("notes-list");
@@ -315,10 +321,11 @@ describe("Views-Umschalter", () => {
     localStorage.setItem(VIEW_MODE_KEY, "list");
     await seed({ title: "X" });
     await renderExplorer();
-    expect(screen.getByTestId("view-mode-list").getAttribute("aria-pressed")).toBe(
+    expect(screen.getByTestId("note-cards").className).toContain("notes-list");
+    await fireEvent.click(screen.getByTestId("explorer-more"));
+    expect(screen.getByTestId("view-mode-list").getAttribute("aria-checked")).toBe(
       "true",
     );
-    expect(screen.getByTestId("note-cards").className).toContain("notes-list");
   });
 
   it("Handy-Default ist Liste (Plattform Android)", async () => {
@@ -326,10 +333,86 @@ describe("Views-Umschalter", () => {
     await initPlatform();
     await seed({ title: "X" });
     await renderExplorer();
-    expect(screen.getByTestId("view-mode-list").getAttribute("aria-pressed")).toBe(
+    expect(screen.getByTestId("note-cards").className).toContain("notes-list");
+    await fireEvent.click(screen.getByTestId("explorer-more"));
+    expect(screen.getByTestId("view-mode-list").getAttribute("aria-checked")).toBe(
       "true",
     );
-    expect(screen.getByTestId("note-cards").className).toContain("notes-list");
+  });
+});
+
+describe("⋯-Menü im Kopf (Auswahl/Ansicht/Ordner/Kategorien)", () => {
+  it("listet alle fünf Einträge; Escape schließt", async () => {
+    await seed({ title: "X" });
+    await renderExplorer();
+    expect(screen.queryByTestId("explorer-more-menu")).toBeNull();
+    await fireEvent.click(screen.getByTestId("explorer-more"));
+    const menu = screen.getByTestId("explorer-more-menu");
+    expect(menu.textContent).toContain("Auswählen");
+    expect(menu.textContent).toContain("Raster-Ansicht");
+    expect(menu.textContent).toContain("Listen-Ansicht");
+    expect(menu.textContent).toContain("Neuer Ordner");
+    expect(menu.textContent).toContain("Kategorien verwalten");
+    await fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByTestId("explorer-more-menu")).toBeNull();
+  });
+
+  it("Neuer Ordner aus der Wurzel: Inline-Zeile, anlegen, hineinnavieren", async () => {
+    await renderExplorer();
+    await fireEvent.click(screen.getByTestId("explorer-more"));
+    await fireEvent.click(screen.getByTestId("new-folder"));
+    expect(screen.getByTestId("folder-new-row")).toBeTruthy();
+    const input = screen.getByTestId("folder-new-input") as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: "Neue Sammlung" } });
+    await fireEvent.click(screen.getByTestId("folder-new-confirm"));
+    // Anlegen ist async (Backend + Refresh + Navigation): bis zum Schluss
+    // warten — die Navigation läuft erst nach dem Refresh.
+    await vi.waitFor(() => {
+      expect(screen.queryByTestId("folder-new-row")).toBeNull();
+      const created = foldersState.list.find((f) => f.name === "Neue Sammlung");
+      expect(created).toBeTruthy();
+      expect(created?.parentId).toBeNull();
+      // Nach dem Anlegen steht der Explorer im neuen Ordner (Drill-down).
+      expect(ui.activeFolderId).toBe(created?.id);
+    });
+  });
+
+  it("Neuer Ordner in einem Ordner: Unterpunkt mit richtem Parent", async () => {
+    const fam = await backend.folders.create("Familie");
+    await renderExplorer();
+    await setActiveFolder(fam.id);
+    await fireEvent.click(screen.getByTestId("explorer-more"));
+    await fireEvent.click(screen.getByTestId("new-folder"));
+    const input = screen.getByTestId("folder-new-input") as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: "Briefe" } });
+    await fireEvent.click(screen.getByTestId("folder-new-confirm"));
+    // Auch hier läuft die Navigation nach dem Refresh — alles in ein
+    // gemeinsames waitFor packen.
+    await vi.waitFor(() => {
+      const child = foldersState.list.find((f) => f.name === "Briefe");
+      expect(child).toBeTruthy();
+      expect(child?.parentId).toBe(fam.id);
+      expect(ui.activeFolderId).toBe(child?.id);
+    });
+  });
+
+  it("Neuer Ordner abbrechen tut nichts; leerer Name wird abgefangen", async () => {
+    await renderExplorer();
+    await fireEvent.click(screen.getByTestId("explorer-more"));
+    await fireEvent.click(screen.getByTestId("new-folder"));
+    await fireEvent.click(screen.getByTestId("folder-new-cancel"));
+    expect(screen.queryByTestId("folder-new-row")).toBeNull();
+    expect(foldersState.list.length).toBe(0);
+    // Erneut öffnen; Enter mit leerem Feld → Fehler, Zeile bleibt offen.
+    await fireEvent.click(screen.getByTestId("explorer-more"));
+    await fireEvent.click(screen.getByTestId("new-folder"));
+    const input = screen.getByTestId("folder-new-input") as HTMLInputElement;
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await vi.waitFor(() => {
+      expect(screen.getByTestId("folder-new-error").textContent).toContain("leer");
+    });
+    expect(screen.getByTestId("folder-new-row")).toBeTruthy();
+    expect(foldersState.list.length).toBe(0);
   });
 });
 
@@ -421,6 +504,7 @@ describe("Mehrfachauswahl (Task 5.1, Design D8)", () => {
     const id = await seed({ title: "A" });
     await renderExplorer();
     expect(screen.queryByTestId("selection-bar")).toBeNull();
+    await fireEvent.click(screen.getByTestId("explorer-more"));
     await fireEvent.click(screen.getByTestId("selection-toggle"));
     expect(
       screen.getByTestId("selection-count").textContent,
@@ -461,6 +545,7 @@ describe("Mehrfachauswahl (Task 5.1, Design D8)", () => {
     const a = await backend.folders.create("Familie");
     const b = await backend.folders.create("Arbeit");
     await renderExplorer();
+    await fireEvent.click(screen.getByTestId("explorer-more"));
     await fireEvent.click(screen.getByTestId("selection-toggle"));
     await fireEvent.click(screen.getByTestId(`folder-${a.id}`));
     const rowA = screen.getByTestId(`folder-${a.id}`).closest(".folder-row");
@@ -488,6 +573,7 @@ describe("Mehrfachauswahl (Task 5.1, Design D8)", () => {
     // Der Lösch-Dialog sitzt in AppShell; hier zusätzlich mounten, damit die
     // Sammel-Aktion der Action-Bar durchspielt werden kann.
     render(DeleteNoteDialog);
+    await fireEvent.click(screen.getByTestId("explorer-more"));
     await fireEvent.click(screen.getByTestId("selection-toggle"));
     await fireEvent.click(screen.getByTestId(`note-card-${a}`));
     await fireEvent.click(screen.getByTestId(`note-card-${b}`));
@@ -512,6 +598,7 @@ describe("Mehrfachauswahl (Task 5.1, Design D8)", () => {
     const a = await seed({ title: "A" });
     const b = await seed({ title: "B" });
     await renderExplorer();
+    await fireEvent.click(screen.getByTestId("explorer-more"));
     await fireEvent.click(screen.getByTestId("selection-toggle"));
     await fireEvent.click(screen.getByTestId(`note-card-${a}`));
     await fireEvent.click(screen.getByTestId(`note-card-${b}`));
@@ -538,6 +625,7 @@ describe("Mehrfachauswahl (Task 5.1, Design D8)", () => {
     const ziel = await backend.folders.create("Archiv");
     const a = await seed({ title: "A" });
     await renderExplorer();
+    await fireEvent.click(screen.getByTestId("explorer-more"));
     await fireEvent.click(screen.getByTestId("selection-toggle"));
     await fireEvent.click(screen.getByTestId(`note-card-${a}`));
     await fireEvent.click(screen.getByTestId("selection-copy-notes"));
@@ -564,6 +652,7 @@ describe("Mehrfachauswahl (Task 5.1, Design D8)", () => {
     await renderExplorer();
     // Wie oben: den Dialog aus AppShell zusätzlich mounten.
     render(DeleteFolderDialog);
+    await fireEvent.click(screen.getByTestId("explorer-more"));
     await fireEvent.click(screen.getByTestId("selection-toggle"));
     await fireEvent.click(screen.getByTestId(`folder-${a.id}`));
     await fireEvent.click(screen.getByTestId(`folder-${b.id}`));
@@ -582,6 +671,7 @@ describe("Mehrfachauswahl (Task 5.1, Design D8)", () => {
     const eltern = await backend.folders.create("Eltern");
     const unter = await backend.folders.create("Unter", eltern.id);
     await renderExplorer();
+    await fireEvent.click(screen.getByTestId("explorer-more"));
     await fireEvent.click(screen.getByTestId("selection-toggle"));
     await fireEvent.click(screen.getByTestId(`folder-${eltern.id}`));
     await fireEvent.click(screen.getByTestId("selection-move-folders"));

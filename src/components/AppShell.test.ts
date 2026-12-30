@@ -556,12 +556,9 @@ describe("Touch- und Typografie-Regeln (Task 3.4)", () => {
     // die Hauptnavigation behält ihre 44 px (Wunsch: Größe unverändert).
     expectDeclarations(explorerSrc, ".icon-btn", ["width: 30px", "height: 30px"]);
     expectDeclarations(explorerSrc, ".cat-trigger", ["width: 100%", "height: 44px"]);
-    // Issue #12: Verwaltungs-Button neben dem Filter-Dropdown auf die
-    // gleiche Höhe (44 px) gebracht — beide Buttons gleich hoch.
-    expectDeclarations(explorerSrc, ".tag-manage", [
-      "width: 44px",
-      "height: 44px",
-    ]);
+    // Dez 2026: Der Verwaltungs-Button neben dem Filter-Dropdown ist dem
+    // ⋯-Menü gewichen; seine Einträge bleiben 44 px hoch (Touch-Ziel).
+    expectDeclarations(explorerSrc, ".more-item", ["min-height: 44px"]);
     expectDeclarations(explorerSrc, ".cat-option", ["height: 44px"]);
     // Task 5.1: Hover-Zustand der Notizkarten im Button-Stil (hell + dunkel).
     expectDeclarations(explorerSrc, ".note-card:hover", [
@@ -800,6 +797,7 @@ describe("Tags (address-user-feedback Tasks 2.1–2.3)", () => {
   it("legt im Verwaltungs-Dialog einen Tag an und listet ihn", async () => {
     setViewport(1440);
     render(AppShell);
+    await fireEvent.click(screen.getByTestId("explorer-more"));
     await fireEvent.click(screen.getByTestId("tag-manage"));
     expect(screen.getByTestId("tag-manager-dialog")).toBeTruthy();
 
@@ -821,6 +819,7 @@ describe("Tags (address-user-feedback Tasks 2.1–2.3)", () => {
     await seedTag("Studium");
     setViewport(1440);
     render(AppShell);
+    await fireEvent.click(screen.getByTestId("explorer-more"));
     await fireEvent.click(screen.getByTestId("tag-manage"));
     const input = screen.getByTestId("tag-new-input") as HTMLInputElement;
     input.value = "studium"; // Faltung macht den Namen doppelt.
@@ -839,6 +838,7 @@ describe("Tags (address-user-feedback Tasks 2.1–2.3)", () => {
     const id = await seedTag("Studium");
     setViewport(1440);
     render(AppShell);
+    await fireEvent.click(screen.getByTestId("explorer-more"));
     await fireEvent.click(screen.getByTestId("tag-manage"));
     await vi.waitFor(() => expect(screen.getByTestId("tag-manager-list")).toBeTruthy());
 
@@ -858,6 +858,7 @@ describe("Tags (address-user-feedback Tasks 2.1–2.3)", () => {
     const noteId = await seedTaggedNote("Notiz A", tagId);
     setViewport(1440);
     render(AppShell);
+    await fireEvent.click(screen.getByTestId("explorer-more"));
     await fireEvent.click(screen.getByTestId("tag-manage"));
     await vi.waitFor(() => expect(screen.getByTestId("tag-manager-list")).toBeTruthy());
 

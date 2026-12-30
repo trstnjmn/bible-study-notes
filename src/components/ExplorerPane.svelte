@@ -18,6 +18,10 @@
    * nur ohne Query (das entscheidet `refreshNotes` im Backend). Der
    * Kategorie-Filter verengt im Drill-down die Direkt-Notizen.
    *
+   * Kopf-⋯-Menü (Dez 2026): Auswahl-Modus, Ansicht (Raster/Liste),
+   * „Neuer Ordner" und „Kategorien verwalten" stecken im ⋯-Menü rechts im
+   * Brotkrümel-Row — der Kopf bleibt auf Mobil schlank.
+   *
    * Wiederverwendet: `NoteContextMenu`/`FolderPickerDialog` (Verschieben/
    * Kopieren), Long-Press-Logik, Scroll-Restore (`ui.listScrollTop`) und
    * das Tag-Menü-Muster (inkl. Tastatursteuerung) aus der alten Liste.
@@ -534,6 +538,93 @@
     }
   }
 
+  // --- Kopf-⋯-Menü (Dez 2026) ------------------------------------------------
+  // Auswahl-Modus, Ansicht (Raster/Liste), „Neuer Ordner" und „Kategorien
+  // verwalten" bündeln, um den Kopf auf Mobil zu entschacken. Muster: Tag-
+  // Menü — Klick außerhalb und Escape schließen; nach der Aktion fließt der
+  // Fokus zurück zum Auslöser.
+  let moreOpen = $state(false);
+  let moreWrapEl: HTMLDivElement | undefined = $state();
+  let moreTriggerEl: HTMLButtonElement | undefined = $state();
+
+  function closeMoreMenu(): void {
+    moreOpen = false;
+    moreTriggerEl?.focus();
+  }
+
+  $effect(() => {
+    if (!moreOpen) return;
+    const onPointer = (e: PointerEvent) => {
+      if (moreWrapEl && !moreWrapEl.contains(e.target as Node)) moreOpen = false;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeMoreMenu();
+    };
+    document.addEventListener("pointerdown", onPointer, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  });
+
+  // --- „Neuer Ordner" aus dem ⋯-Menü (Dez 2026) ------------------------------
+  // Inline-Zeile oben in der Liste. `newFolderAt` fixiert den Zielordner
+  // (Wurzel = null) beim Öffnen, damit eine Navigation zwischen Öffnen und
+  // Anlegen nichts verschiebt; nach dem Anlegen drillt der Explorer hinein.
+  let newFolderAt = $state<{ parentId: string | null } | null>(null);
+  let newFolderDraft = $state("");
+  let newFolderError = $state<string | null>(null);
+  let newFolderInput = $state<HTMLInputElement | undefined>(undefined);
+
+  $effect(() => {
+    if (newFolderAt !== null) {
+      newFolderInput?.focus();
+    }
+  });
+
+  function startNewFolder(): void {
+    moreOpen = false;
+    newFolderError = null;
+    newFolderDraft = "";
+    newFolderAt = { parentId: ui.activeFolderId };
+  }
+
+  function cancelNewFolder(): void {
+    newFolderAt = null;
+    newFolderDraft = "";
+    newFolderError = null;
+  }
+
+  async function commitNewFolder(): Promise<void> {
+    const parentId = newFolderAt?.parentId ?? null;
+    const name = newFolderDraft.trim();
+    if (!name) {
+      newFolderError = "Der Ordner-Name darf nicht leer sein.";
+      return;
+    }
+    try {
+      const created = await createFolder(name, parentId);
+      cancelNewFolder();
+      await refreshFolders();
+      await setActiveFolder(created.id);
+    } catch (e) {
+      // Backend-Fehler sind deutsch (u. a. Namenskollision je Parent).
+      newFolderError =
+        e instanceof Error ? e.message : "Ordner konnte nicht angelegt werden.";
+    }
+  }
+
+  function onNewFolderKeydown(e: KeyboardEvent): void {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void commitNewFolder();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      cancelNewFolder();
+    }
+  }
+
   // --- Kontextmenü + Ordner-Picker (Notizen, add-note-folders 4.1/4.2) ------
   // Auslöser: Rechtsklick (contextmenu), langer Druck (~500 ms, Touch) und
   // der ⋯-Button (auf Android sichtbar, Desktop per Hover). Beide Aktionen
@@ -669,55 +760,141 @@
         {/each}
       </nav>
       <div class="head-actions">
-        <!-- Auswahl-Modus-Schalter (D8, Task 5.1): an → Tap schaltet die
-             Auswahl, aus → Tap öffnet/navigiert. Starter zusätzlich:
+        <!-- ⋯-Menü (Dez 2026): Auswahl-Modus (D8), Ansicht Grid/Liste (D5),
+             „Neuer Ordner" und „Kategorien verwalten" — gebündelt, damit der
+             Kopf auf Mobil schlank bleibt. Starter für die Auswahl bleiben
              Ctrl/Cmd-Klick (Desktop) und langer Druck (Touch). -->
-        <button
-          type="button"
-          class={["icon-btn", "selection-toggle", selectionModeOn() && "active"]}
-          aria-pressed={selectionModeOn()}
-          aria-label={selectionModeOn() ? "Auswahl beenden" : "Auswählen"}
-          title={selectionModeOn() ? "Auswahl beenden" : "Auswählen"}
-          data-testid="selection-toggle"
-          onclick={() => (selectionModeOn() ? clearSelection() : enterSelectionMode())}
-        >
-          <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="4" y="4" width="16" height="16" rx="3" />
-            <path d="M8.5 12.5l2.5 2.5 4.5-5" />
-          </svg>
-        </button>
-        <!-- Views-Toggle (D5): Raster oder Liste; die Wahl merkt sich
-             `explorer.svelte.ts` lokal, der Default hängt an der Plattform. -->
-        <div class="view-toggle" role="group" aria-label="Ansicht" data-testid="view-toggle">
+        <div class="more-wrap" bind:this={moreWrapEl}>
           <button
             type="button"
-            class={["view-btn", viewMode() === "grid" && "active"]}
-            aria-pressed={viewMode() === "grid"}
-            aria-label="Raster-Ansicht"
-            title="Raster-Ansicht"
-            data-testid="view-mode-grid"
-            onclick={() => setViewMode("grid")}
+            class={["icon-btn", "more-btn", moreOpen && "active"]}
+            aria-label="Mehr"
+            title="Mehr"
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            data-testid="explorer-more"
+            onclick={() => {
+              if (moreOpen) closeMoreMenu();
+              else moreOpen = true;
+            }}
+            bind:this={moreTriggerEl}
           >
             <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="4" y="4" width="7" height="7" rx="1.5" />
-              <rect x="13" y="4" width="7" height="7" rx="1.5" />
-              <rect x="4" y="13" width="7" height="7" rx="1.5" />
-              <rect x="13" y="13" width="7" height="7" rx="1.5" />
+              <circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none" />
+              <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+              <circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none" />
             </svg>
           </button>
-          <button
-            type="button"
-            class={["view-btn", viewMode() === "list" && "active"]}
-            aria-pressed={viewMode() === "list"}
-            aria-label="Listen-Ansicht"
-            title="Listen-Ansicht"
-            data-testid="view-mode-list"
-            onclick={() => setViewMode("list")}
-          >
-            <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-          </button>
+          {#if moreOpen}
+            <div
+              class="more-menu"
+              role="menu"
+              aria-label="Explorer-Optionen"
+              data-testid="explorer-more-menu"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                class="more-item"
+                data-testid="selection-toggle"
+                onclick={() => {
+                  closeMoreMenu();
+                  if (selectionModeOn()) clearSelection();
+                  else enterSelectionMode();
+                }}
+              >
+                <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="4" y="4" width="16" height="16" rx="3" />
+                  <path d="M8.5 12.5l2.5 2.5 4.5-5" />
+                </svg>
+                <span>{selectionModeOn() ? "Auswahl beenden" : "Auswählen"}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                class="more-item"
+                aria-checked={viewMode() === "grid"}
+                data-testid="view-mode-grid"
+                onclick={() => {
+                  setViewMode("grid");
+                  closeMoreMenu();
+                }}
+              >
+                <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="4" y="4" width="7" height="7" rx="1.5" />
+                  <rect x="13" y="4" width="7" height="7" rx="1.5" />
+                  <rect x="4" y="13" width="7" height="7" rx="1.5" />
+                  <rect x="13" y="13" width="7" height="7" rx="1.5" />
+                </svg>
+                <span>Raster-Ansicht</span>
+                {#if viewMode() === "grid"}
+                  <svg class="more-check" viewBox="0 0 24 24" aria-hidden="true">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                {/if}
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                class="more-item"
+                aria-checked={viewMode() === "list"}
+                data-testid="view-mode-list"
+                onclick={() => {
+                  setViewMode("list");
+                  closeMoreMenu();
+                }}
+              >
+                <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+                <span>Listen-Ansicht</span>
+                {#if viewMode() === "list"}
+                  <svg class="more-check" viewBox="0 0 24 24" aria-hidden="true">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                {/if}
+              </button>
+              <div class="more-sep" role="separator"></div>
+              <button
+                type="button"
+                role="menuitem"
+                class="more-item"
+                data-testid="new-folder"
+                onclick={startNewFolder}
+              >
+                <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                  <path d="M12 11.5v5M9.5 14h5" />
+                </svg>
+                <span>Neuer Ordner</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                class="more-item"
+                data-testid="tag-manage"
+                onclick={() => {
+                  closeMoreMenu();
+                  setTagManagerOpen(true);
+                }}
+              >
+                <svg
+                  class="ico ico-sm"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 2H2v10l9.3 9.3a1 1 0 0 0 1.4 0l8.6-8.6a1 1 0 0 0 0-1.4Z" />
+                  <circle cx="7" cy="7" r="1.5" />
+                </svg>
+                <span>Kategorien verwalten</span>
+              </button>
+            </div>
+          {/if}
         </div>
         <button
           type="button"
@@ -765,20 +942,6 @@
         <span>{activeTag ? activeTag.name : "Alle Kategorien"}</span>
         <svg class="cat-chevron" viewBox="0 0 24 24" aria-hidden="true">
           <polyline points="6 9 12 15 18 9" />
-        </svg>
-      </button>
-      <button
-        type="button"
-        class="icon-btn tag-manage"
-        aria-label="Kategorien verwalten"
-        data-testid="tag-manage"
-        onclick={() => setTagManagerOpen(true)}
-      >
-        <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-          aria-hidden="true">
-          <path d="M12 2H2v10l9.3 9.3a1 1 0 0 0 1.4 0l8.6-8.6a1 1 0 0 0 0-1.4Z" />
-          <circle cx="7" cy="7" r="1.5" />
         </svg>
       </button>
 
@@ -908,6 +1071,49 @@
   {/if}
 
   <div class="list-scroll" bind:this={scrollEl} data-testid="list-scroll">
+    {#if newFolderAt !== null}
+      <!-- „Neuer Ordner" (⋯-Menü): Inline-Zeile über der Ordner-Ebene;
+           Zielordner ist beim Öffnen fixiert (`newFolderAt`). -->
+      <div class="new-folder-row" data-testid="folder-new-row">
+        <input
+          class="rename-input"
+          type="text"
+          placeholder="Name des Ordners…"
+          aria-label="Neuen Ordner anlegen"
+          bind:value={newFolderDraft}
+          data-testid="folder-new-input"
+          onkeydown={onNewFolderKeydown}
+          bind:this={newFolderInput}
+        />
+        <button
+          type="button"
+          class="rename-check"
+          title="Ordner anlegen"
+          disabled={!newFolderDraft.trim()}
+          data-testid="folder-new-confirm"
+          onclick={() => void commitNewFolder()}
+        >
+          <svg class="rename-ico" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 12.5l5 5L20 6.5" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="rename-x"
+          title="Abbrechen"
+          data-testid="folder-new-cancel"
+          onclick={cancelNewFolder}
+        >
+          <svg class="rename-ico" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      </div>
+      {#if newFolderError}
+        <div class="rename-error" data-testid="folder-new-error">{newFolderError}</div>
+      {/if}
+    {/if}
+
     <!-- Ordner-Ebene (Drill-down): nur ohne Suche (D4). -->
     {#if visibleFolders.length > 0}
       <div
@@ -1341,30 +1547,72 @@
     gap: 8px;
     flex: none;
   }
-  /* Views-Toggle (D5): zwei Icon-Schalter als Segmented Control. */
-  .view-toggle {
+  /* ⋯-Menü (Dez 2026): Untermenü für Auswahl, Ansicht und Ordner-
+     Verwaltung; verankert unter dem ⋯-Auslöser, über der Liste (z 40). */
+  .more-wrap {
+    position: relative;
+    flex: none;
+  }
+  .more-btn.active {
+    background: var(--panel-3);
+    color: var(--text);
+  }
+  .more-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 40;
+    min-width: 216px;
+    padding: 5px;
+    border: 1px solid var(--line-strong);
+    border-radius: 11px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .more-item {
     display: flex;
     align-items: center;
-    gap: 2px;
-    padding: 2px;
-    border-radius: 9px;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 6px 10px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 0.84375rem;
+    font-weight: 650;
+    text-align: left;
+    cursor: pointer;
+  }
+  .more-item:hover {
     background: var(--panel-3);
   }
-  .view-btn {
-    width: 30px;
-    height: 26px;
-    border-radius: 7px;
-    display: grid;
-    place-items: center;
+  .more-item .ico {
     color: var(--muted);
   }
-  .view-btn:hover {
-    color: var(--text);
+  .more-item > span {
+    flex: 1;
+    min-width: 0;
   }
-  .view-btn.active {
-    background: var(--panel);
-    color: var(--text);
-    box-shadow: var(--shadow-sm, 0 1px 2px rgba(15, 22, 17, 0.08));
+  .more-check {
+    width: 16px;
+    height: 16px;
+    stroke: var(--accent);
+    fill: none;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+  }
+  .more-sep {
+    height: 1px;
+    margin: 3px 6px;
+    background: var(--line);
   }
   .new-note {
     background: var(--accent);
@@ -1377,10 +1625,6 @@
       width: 44px;
       height: 44px;
       border-radius: 10px;
-    }
-    .view-btn {
-      width: 44px;
-      height: 40px;
     }
   }
 
@@ -1517,20 +1761,6 @@
     flex: 1;
     min-width: 0;
   }
-  .tag-manage {
-    flex: none;
-    width: 44px;
-    min-height: 44px;
-    border-radius: 10px;
-    border: 1px solid var(--line-strong);
-    background: var(--panel-3);
-    color: var(--muted);
-  }
-  .tag-manage:hover {
-    border-color: var(--line-strong);
-    color: var(--text);
-    background: var(--panel-3);
-  }
   .tag-menu {
     top: calc(100% - 6px);
   }
@@ -1643,12 +1873,15 @@
     gap: 2px;
     min-width: 0;
   }
-  .folders-grid .folder-row {
+  /* Kontur + Fläche gelten in BEIDEN Ansichten (Dez 2026: die Liste hatte
+     keine Borders — Nutzer-Feedback); das Raster unterscheidet sich nur im
+     Abstand der Zeilen. */
+  .folder-row {
     border: 1px solid var(--line);
     border-radius: 12px;
     background: var(--panel);
   }
-  .folders-grid .folder-row:hover {
+  .folder-row:hover {
     border-color: var(--line-strong);
     background: var(--panel-2);
   }
@@ -1684,7 +1917,7 @@
     background: var(--accent-soft);
     border-color: var(--accent);
   }
-  .folders-grid .folder-row.selected {
+  .folder-row.selected {
     border-color: var(--accent);
     background: var(--accent-soft);
   }
@@ -1782,6 +2015,13 @@
   }
   .sub-row {
     padding-left: 26px;
+  }
+  /* „Neuer Ordner" (⋯-Menü): wie die Unterordner-Zeile, ohne Einrückung. */
+  .new-folder-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 0 8px;
   }
   .rename-input {
     flex: 1;
@@ -1909,14 +2149,15 @@
   }
   .note-card {
     position: relative;
-    border: 1px solid transparent;
+    /* Kontur + Fläche wie im Raster (Dez 2026: Listen-Ansicht hatte keine
+       Borders — Nutzer-Feedback). */
+    border: 1px solid var(--line);
     border-radius: 14px;
+    background: var(--panel);
     margin-bottom: 6px;
   }
   .notes-grid .note-card {
     margin-bottom: 0;
-    border-color: var(--line);
-    background: var(--panel);
   }
   .note-card.active {
     background: var(--panel-2);
