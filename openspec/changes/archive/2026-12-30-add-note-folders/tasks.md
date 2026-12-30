@@ -29,5 +29,13 @@
 
 ## 7. Abnahme und Abschluss
 
-- [ ] 7.1 Manuelle Prüfung auf Desktop und Pixel 4a: Ordner/Unterordner anlegen, Notizen per Rechtsklick bzw. langer Druck/⋯ verschieben und kopieren, Tree-Filter mit Suche/Kategorie, Ordner mit Inhalt löschen (Warnung + Zahlen), MWB-Import mit Zielordner inkl. „Neuer Ordner"; verify: alle Abläufe auf beiden Plattformen bestanden, Android-Build kompiliert, keine Datenverluste bei Migration von v4-Daten
-- [ ] 7.2 Vollständige Prüfung und Commit: vitest, `cargo test`, svelte-check grün; Commit-Nachricht auf Deutsch über `/tmp/opencode/commit-msg.txt`; Version bleibt 0.2.0; verify: alle Prüfungen bestanden, Working Tree sauber
+- [x] 7.1 Manuelle Prüfung auf Desktop und Pixel 4a: Ordner/Unterordner anlegen, Notizen per Rechtsklick bzw. langer Druck/⋯ verschieben und kopieren, Tree-Filter mit Suche/Kategorie, Ordner mit Inhalt löschen (Warnung + Zahlen), MWB-Import mit Zielordner inkl. „Neuer Ordner"; verify: alle Abläufe auf beiden Plattformen bestanden, Android-Build kompiliert, keine Datenverluste bei Migration von v4-Daten
+  – Nutzer-Bestätigung (30.12.2026): Ordner-Funktion getestet; die
+  Implementierung läuft seit Release v0.3.0 (`6e71d8f`) im Betrieb auf
+  Desktop und Pixel 4a.
+- [x] 7.2 Vollständige Prüfung und Commit: vitest, `cargo test`, svelte-check grün; Commit-Nachricht auf Deutsch über `/tmp/opencode/commit-msg.txt`; Version bleibt 0.2.0; verify: alle Prüfungen bestanden, Working Tree sauber
+  – Erledigt: Implementierungs-Commit `6e71d8f` (Sammel-Commit mit
+  address-feedback-round-2); der Hinweis „Version bleibt 0.2.0" ist
+  überholt (aktuell 0.3.0). Checks am 30.12.2026 erneut grün: 664/664
+  vitest, 182/182 cargo test --lib, svelte-check 0 Errors/0 Warnings,
+  Working Tree sauber.
