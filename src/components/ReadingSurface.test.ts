@@ -1,11 +1,12 @@
 /**
- * Leseflächen (Task 8.7, OpenSpec bible-reader §7): Geräte-Placement-
- * Matrix (Option auto/sidebar/popup/topsheet × Plattform Handy/Tablet/
- * Desktop, mobile-polish-einschub Task 2.1), Schließen über
- * Steuerelement/Escape/Outside-Tap mit Fokus-Rückgabe, Notiz-Referenz-
- * Position („1 von 2 Bibelstellen“) und Chips, Kapitel-Navigation mit
- * Grenzen, „Vers-Text als Zitat einfügen“, Import-Aufforderung ohne NWT
- * sowie Resize (nur Placement, kein Verlust).
+ * Leseflächen (OpenSpec bible-reader: „Reading surface placement" und
+ * „Reading surface content"): Geräte-Placement-Matrix (Option
+ * auto/sidebar/popup/topsheet × Plattform Handy/Tablet/Desktop,
+ * mobile-polish-einschub Task 2.1), Schließen über Steuerelement/Escape/
+ * Outside-Tap mit Fokus-Rückgabe, kompakter Inhalt (Referenz im Kopf,
+ * Vers-Text mit Vers-Nummer, Notiz-Chips, „Vers-Text als Zitat einfügen",
+ * Import-Aufforderung ohne NWT, keine Kopier-/Teil-/Nav-/Positions-
+ * Steuerung) sowie Resize (nur Placement, kein Verlust).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
@@ -24,14 +25,13 @@ import {
   type NoteRefEntry,
 } from "../lib/reading.svelte";
 import { insertBibleReference } from "../lib/noteEditor.svelte";
-import { bibleVerseText, readingStateSet } from "../lib/api";
+import { bibleVerseText } from "../lib/api";
 
 vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
   return {
     ...actual,
     bibleVerseText: vi.fn(async () => "Synthetischer Versentext."),
-    readingStateSet: vi.fn(async () => {}),
   };
 });
 
@@ -56,7 +56,6 @@ vi.mock("../lib/platform.svelte", () => ({
 }));
 
 const verseTextMock = vi.mocked(bibleVerseText);
-const posSetMock = vi.mocked(readingStateSet);
 const insertMock = vi.mocked(insertBibleReference);
 
 /** Setzt die Viewport-Breite und stößt ein Resize-Anlassung aus. */
@@ -88,6 +87,12 @@ async function openPsalm37(): Promise<void> {
   await screen.findByTestId("reader-surface");
 }
 
+/** Wie `openPsalm37`, aber aus dem Bibel-Bereich (`source: "area"`). */
+async function openPsalm37FromArea(): Promise<void> {
+  openReference({ book: 19, chapter: 37, from: 10, to: 10 }, { source: "area" });
+  await screen.findByTestId("reader-surface");
+}
+
 function surfaceKind(): string | null {
   const el = screen.queryByTestId("reader-surface");
   return el?.getAttribute("data-surface") ?? null;
@@ -111,7 +116,6 @@ beforeEach(async () => {
   reading.source = "note";
   setViewport(1440);
   verseTextMock.mockResolvedValue("Synthetischer Versentext.");
-  posSetMock.mockResolvedValue(undefined);
   insertMock.mockResolvedValue({ ok: true, quoteIncluded: false, missingNwt: false });
 });
 
@@ -125,11 +129,17 @@ describe("Placement-Matrix (Option × Plattform, mobile-polish-einschub 2.1)", (
   /** Alle gültigen `readerOpenIn`-Werte inkl. Legacy-`auto`. */
   const OPTIONS = ["auto", "sidebar", "popup", "topsheet"] as const;
 
-  it("Handy (Android + Einzelpane): jede gespeicherte Wahl ergibt den Einschub oben", () => {
+  it("Handy (Android + Einzelpane): Notiz-Stelle → Popup, Area-Stelle → Einschub, unabhängig von der gespeicherten Wahl", () => {
+    // Nutzer-Entscheidung Dez 2026: der erzwungene Einschub gilt nur noch
+    // dem Bibel-Bereich; aus der Notiz geöffnet (Inline-Klick, Chip) zeigt
+    // das Phone das ursprüngliche Popup (Bottom-Sheet).
     platformState.kind = "android";
     setViewport(390);
     for (const value of OPTIONS) {
       setSetting("readerOpenIn", value);
+      reading.source = "note";
+      expect(readerSurfaceFor()).toBe("popup");
+      reading.source = "area";
       expect(readerSurfaceFor()).toBe("topsheet");
     }
   });
@@ -214,14 +224,27 @@ describe("Leseflächen-Rendering", () => {
 });
 
 describe("Top-Sheet-Presentation (mobile-polish-einschub 2.2)", () => {
-  it("Handy: offene Fläche ist der Einschub oben mit Scrim", async () => {
+  it("Handy (Area-Stelle): offene Fläche ist der Einschub oben mit Scrim", async () => {
+    // Der erzwungene Einschub bleibt dem Bibel-Bereich vorbehalten
+    // (Nutzer-Entscheidung Dez 2026); Notiz-Stellen zeigen das Popup.
+    platformState.kind = "android";
+    setViewport(390);
+    render(ReadingSurface);
+    await openPsalm37FromArea();
+    expect(surfaceKind()).toBe("topsheet");
+    const sheet = screen.getByTestId("reader-surface");
+    expect(sheet.classList.contains("rs-topsheet")).toBe(true);
+    expect(screen.getByTestId("reader-scrim")).toBeTruthy();
+  });
+
+  it("Handy (Notiz-Stelle): das Popup erscheint als Bottom-Sheet", async () => {
     platformState.kind = "android";
     setViewport(390);
     render(ReadingSurface);
     await openPsalm37();
-    expect(surfaceKind()).toBe("topsheet");
+    expect(surfaceKind()).toBe("popup");
     const sheet = screen.getByTestId("reader-surface");
-    expect(sheet.classList.contains("rs-topsheet")).toBe(true);
+    expect(sheet.classList.contains("rs-popup-sheet")).toBe(true);
     expect(screen.getByTestId("reader-scrim")).toBeTruthy();
   });
 
@@ -234,22 +257,24 @@ describe("Top-Sheet-Presentation (mobile-polish-einschub 2.2)", () => {
     expect(screen.getByTestId("reader-surface").classList.contains("rs-topsheet")).toBe(true);
   });
 
-  it("der Einschub trägt Kopf, Inhalt und Aktionsleiste", async () => {
+  it("der Einschub trägt Kopf, Inhalt und Zitat-Aktion", async () => {
     platformState.kind = "android";
     setViewport(390);
     render(ReadingSurface);
-    await openPsalm37();
+    await openPsalm37FromArea();
     expect(screen.getByTestId("reader-head")).toBeTruthy();
     expect(screen.getByTestId("reader-close")).toBeTruthy();
-    expect(screen.getByTestId("reader-copy")).toBeTruthy();
-    expect(screen.getByTestId("reader-share")).toBeTruthy();
+    expect(screen.getByTestId("reader-insert-quote")).toBeTruthy();
+    // Verschlankung slim-reader-surface: kein Kopieren/Teilen mehr.
+    expect(screen.queryByTestId("reader-copy")).toBeNull();
+    expect(screen.queryByTestId("reader-share")).toBeNull();
   });
 
   it("ein Tap auf den Scrim schließt den Einschub", async () => {
     platformState.kind = "android";
     setViewport(390);
     render(ReadingSurface);
-    await openPsalm37();
+    await openPsalm37FromArea();
     fireEvent.click(screen.getByTestId("reader-scrim"));
     expect(reading.open).toBe(false);
   });
@@ -399,8 +424,8 @@ describe("Schließen und Fokus-Rückgabe", () => {
   });
 });
 
-describe("Inhalt der Lesefläche", () => {
-  it("zeigt Referenz, Vers-Text und Kapitel-Kontext", async () => {
+describe("Inhalt der Lesefläche (Reading surface content)", () => {
+  it("zeigt Referenz, Vers-Text mit Vers-Nummer und keinen Übersetzungs-Tag", async () => {
     render(ReadingSurface);
     await openPsalm37();
     await vi.waitFor(() => {
@@ -409,49 +434,42 @@ describe("Inhalt der Lesefläche", () => {
       );
     });
     expect(screen.getByTestId("reader-ref").textContent).toBe("Ps 37:10");
-    expect(screen.getByTestId("reader-surface").textContent).toContain("NWT");
+    // Vers-Nummer steht vor dem Text (Spec: „Verse text with verse number").
+    expect(
+      screen.getByTestId("reader-verse").querySelector(".verse-num")?.textContent,
+    ).toBe("10");
+    // Der Übersetzungs-Tag („NWT") wurde entfernt (slim-reader-surface).
+    expect(screen.getByTestId("reader-surface").textContent).not.toContain("NWT");
   });
 
-  it("die Position in der Notiz-Referenzliste erscheint („1 von 2“)", async () => {
+  it("die Lesefläche zeigt keine Positions-Anzeige", async () => {
     render(ReadingSurface);
     await openPsalm37();
-    expect(screen.getByTestId("reader-pos").textContent).toBe("1 von 2 Bibelstellen");
+    expect(screen.queryByTestId("reader-pos")).toBeNull();
+    expect(screen.getByTestId("reader-surface").textContent).not.toContain("Bibelstellen");
   });
 
-  it("ein Chip wechselt die aktive Referenz innerhalb der Notiz", async () => {
+  it("ein Chip wechselt die aktive Referenz und wird aktiv", async () => {
     render(ReadingSurface);
     await openPsalm37();
     await fireEvent.click(await screen.findByTestId("note-ref-chip-1"));
     expect(reading.reference).toMatchObject({ book: 19, chapter: 119, from: 105, to: 105 });
-    expect(screen.getByTestId("reader-pos").textContent).toBe("2 von 2 Bibelstellen");
-  });
-});
-
-describe("Kapitel-Navigation", () => {
-  it("vor/zurück ist an den Buch-Grenzen deaktiviert (Psalm 1 und 150)", async () => {
-    render(ReadingSurface);
-    openReference(
-      { book: 19, chapter: 1, from: 1, to: 1 },
-      { source: "area" },
-    );
-    expect((await screen.findByTestId("reader-prev")).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByTestId("reader-next").hasAttribute("disabled")).toBe(false);
-    closeReader();
-    openReference(
-      { book: 19, chapter: 150, from: 1, to: 1 },
-      { source: "area" },
-    );
-    await vi.waitFor(() => {
-      expect(screen.getByTestId("reader-next").hasAttribute("disabled")).toBe(true);
-    });
+    expect(reading.noteRefIndex).toBe(1);
+    // Der getappte Chip ist der aktive, der vorherige nicht mehr.
+    expect(screen.getByTestId("note-ref-chip-1").classList.contains("active")).toBe(true);
+    expect(screen.getByTestId("note-ref-chip-0").classList.contains("active")).toBe(false);
   });
 
-  it("nächstes Kapitel wechselt die Referenz und persistiert die Position", async () => {
+  it("keine Kopier-, Teil-, Navigations- oder Positions-Steuerung", async () => {
     render(ReadingSurface);
     await openPsalm37();
-    await fireEvent.click(await screen.findByTestId("reader-next"));
-    expect(reading.reference).toMatchObject({ book: 19, chapter: 38 });
-    expect(posSetMock).toHaveBeenCalledWith(19, 38, 1);
+    // Verschlankung slim-reader-surface: Kopieren/Teilen, Positions-
+    // Anzeige und Kapitel-Navigation gibt es nicht mehr.
+    expect(screen.queryByTestId("reader-copy")).toBeNull();
+    expect(screen.queryByTestId("reader-share")).toBeNull();
+    expect(screen.queryByTestId("reader-pos")).toBeNull();
+    expect(screen.queryByTestId("reader-prev")).toBeNull();
+    expect(screen.queryByTestId("reader-next")).toBeNull();
   });
 });
 

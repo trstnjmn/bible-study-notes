@@ -358,8 +358,10 @@ describe("Mobile Navigation (mobile-layout Task 2.1, Issues #27/#28)", () => {
       configurable: true,
       writable: true,
     });
-    // Notiz mit Inline-Stelle: die Tastatur-Entflechtung soll auch im
-    // Top-Sheet-Kontext greifen (3.3), der Einschub oben wird mit geöffnet.
+    // Notiz mit Inline-Stelle antippen: die Stelle aus der Notiz öffnet
+    // das Popup (Nutzer-Entscheidung Dez 2026) — die Shell markiert den
+    // Top-Sheet-Kontext (`reader-top`) nur noch für den Einschub aus dem
+    // Bibel-Bereich.
     const id = await seedNote("Stelle", "Vergleiche Ps 37:10 mit Ps 119:105.");
     render(AppShell);
     window.dispatchEvent(new Event("resize"));
@@ -371,8 +373,6 @@ describe("Mobile Navigation (mobile-layout Task 2.1, Issues #27/#28)", () => {
       '.app-shell.mobile.keyboard-open :global([data-testid="bottom-nav"])',
       ["display: none"],
     );
-    // Top-Sheet-Kontext (3.3): Editor öffnen und Inline-Stelle antippen →
-    // Einschub oben; die Shell markiert den Kontext mit `reader-top`.
     await fireEvent.click(screen.getByTestId(`note-card-${id}`));
     await vi.waitFor(() => {
       expect(
@@ -382,7 +382,12 @@ describe("Mobile Navigation (mobile-layout Task 2.1, Issues #27/#28)", () => {
     await fireEvent.click(
       screen.getByTestId("editor-body").querySelector<HTMLElement>(".bible-ref")!,
     );
-    await screen.findByTestId("reader-surface");
+    const surface = await screen.findByTestId("reader-surface");
+    expect(surface.getAttribute("data-surface")).toBe("popup");
+    expect(shell.classList.contains("reader-top")).toBe(false);
+    // Top-Sheet-Kontext (3.3): der Einschub aus dem Bibel-Bereich — die
+    // Shell markiert den Kontext mit `reader-top`.
+    openReference({ book: 19, chapter: 37, from: 10, to: 10 }, { source: "area" });
     await vi.waitFor(() => expect(shell.classList.contains("reader-top")).toBe(true));
     // Querformat-Entflechtung (Design D4): bei offener Tastatur im Querformat
     // weichen Kopfzeile und Werkzeugleiste zurück. Quelle-Check (jsdom wendet
@@ -1018,27 +1023,31 @@ describe("Inline-Referenz-Tap folgt der Surface-Matrix (mobile-polish-einschub 2
       .querySelector<HTMLElement>(".bible-ref")!;
   }
 
-  it("Handy: Tap auf eine Inline-Bibelstelle öffnet den Einschub oben", async () => {
+  it("Handy: Tap auf eine Inline-Bibelstelle öffnet das Popup (Nutzer-Entscheidung Dez 2026)", async () => {
+    // Aus der Notiz geöffnet (source "note") zeigt das Phone das
+    // ursprüngliche Popup als Bottom-Sheet — der erzwungene Einschub
+    // bleibt dem Bibel-Bereich vorbehalten.
     platformKindMock.mockResolvedValue("android");
     await initPlatform();
     setViewport(390);
     const ref = await openNoteAndFirstRef();
     await fireEvent.click(ref);
     const surface = await screen.findByTestId("reader-surface");
-    expect(surface.getAttribute("data-surface")).toBe("topsheet");
+    expect(surface.getAttribute("data-surface")).toBe("popup");
+    expect(surface.classList.contains("rs-popup-sheet")).toBe(true);
   });
 
-  it("Handy: Einschub bleibt Nachkomme des .app-shell.mobile-Roots (5.6)", async () => {
+  it("Handy: Popup bleibt Nachkomme des .app-shell.mobile-Roots (5.6)", async () => {
     platformKindMock.mockResolvedValue("android");
     await initPlatform();
     setViewport(390);
     const ref = await openNoteAndFirstRef();
     await fireEvent.click(ref);
     const surface = await screen.findByTestId("reader-surface");
-    expect(surface.getAttribute("data-surface")).toBe("topsheet");
-    // Die m-swap-Regeln sind Ahnen-Selektoren; ohne Portal ist der
-    // Einschub automatisch im .app-shell-Baum und erbt die `mobile`-
-    // Klasse — Icon statt Text wirkt also auch in der offenen Fläche.
+    expect(surface.getAttribute("data-surface")).toBe("popup");
+    // Die m-swap-Regeln sind Ahnen-Selektoren; ohne Portal ist die
+    // offene Fläche automatisch im .app-shell-Baum und erbt die
+    // `mobile`-Klasse — Icon statt Text wirkt also auch dort.
     expect(surface.closest(".app-shell.mobile")).toBeTruthy();
   });
 

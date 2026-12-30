@@ -12,7 +12,7 @@
  * zugewiesen werden).
  */
 import type { ReferenceBody } from "./referenceEngine";
-import { book as bookInfo, formatReference } from "./referenceEngine";
+import { formatReference } from "./referenceEngine";
 import { settings } from "./settings.svelte";
 import { currentLayout, isMobile, type Layout } from "./layout.svelte";
 
@@ -74,14 +74,6 @@ export function activeRefLabel(): string {
   return formatReference(ref.book, body, settings.referenceFormat) ?? "";
 }
 
-/** Notiz-Referenz-Position als Text („1 von 2 Bibelstellen"). */
-export function noteRefPositionLabel(): string | null {
-  if (reading.noteRefIndex < 0 || reading.noteRefs.length === 0) return null;
-  const n = reading.noteRefs.length;
-  const i = reading.noteRefIndex + 1;
-  return n === 1 ? "1 Bibelstelle" : `${i} von ${n} Bibelstellen`;
-}
-
 /** Referenz öffnen (erschafft oder ersetzt den Zustand). */
 export function openReference(
   ref: ReadingRef,
@@ -138,54 +130,6 @@ export function goToNoteRef(index: number): void {
   );
 }
 
-function chapterBounds(book: number): { min: number; max: number } {
-  const info = bookInfo(book);
-  return { min: 1, max: info?.chapters ?? 1 };
-}
-
-/**Vor/heriges/nächstes Kapitel; verschiebt auch Vers-Fokus auf Vers 1. */
-export function goToChapter(chapter: number, verse?: number | null): void {
-  const ref = reading.reference;
-  if (!ref) return;
-  const bounds = chapterBounds(ref.book);
-  const clamped = Math.min(Math.max(chapter, bounds.min), bounds.max);
-  const v = verse ?? 1;
-  reading.reference = {
-    book: ref.book,
-    chapter: clamped,
-    from: v,
-    to: v,
-  };
-  // Kapitel-Wechsel beendet den Vers-Bereich der alten Stelle.
-  reading.body = { chapter: clamped, chapterEnd: clamped, verseSegments: null };
-}
-
-export function nextChapter(): void {
-  const ref = reading.reference;
-  if (!ref) return;
-  goToChapter(ref.chapter + 1);
-}
-
-export function prevChapter(): void {
-  const ref = reading.reference;
-  if (!ref) return;
-  goToChapter(ref.chapter - 1);
-}
-
-/** Vorwärts-/Rückwärts-Flaggen für die Nav-Pfeile (Grenzen deaktiviert). */
-export function chapterNavBounds(): {
-  hasPrev: boolean;
-  hasNext: boolean;
-} {
-  const ref = reading.reference;
-  if (!ref) return { hasPrev: false, hasNext: false };
-  const bounds = chapterBounds(ref.book);
-  return {
-    hasPrev: ref.chapter > bounds.min,
-    hasNext: ref.chapter < bounds.max,
-  };
-}
-
 /**
  * Welche Lesefläche gilt für `settings.readerOpenIn` auf diesem Gerät?
  * (mobile-polish-einschub Decision 1; die UI-Option „Automatisch“ entfällt,
@@ -195,9 +139,13 @@ export function chapterNavBounds(): {
  *   gespeichertes `topsheet` fallen auf die Seitenleiste zurück — kein
  *   layoutabhängiges Popup mehr, auch nicht im schmalen Fenster.
  * - Android-Handy (`isMobile()` + Einzelpane-Breite): der Einschub oben ist
- *   erzwungen, jede gespeicherte Wahl wird ignoriert. Im Querformat ist ein
- *   Handy nicht von einem Tablet unterscheidbar; `auto` führt dort über den
- *   Tablet-Pfad ohnehin zum Einschub oben.
+ *   erzwungen, jede gespeicherte Wahl wird ignoriert — mit einer Ausnahme
+ *   (Nutzer-Entscheidung Dez 2026): kommt die Stelle aus der Notiz
+ *   (`reading.source === "note"`, also Inline-Klick oder Chip), zeigt das
+ *   Phone das ursprüngliche Popup (Bottom-Sheet); der Einschub bleibt dem
+ *   Bibel-Bereich vorbehalten. Im Querformat ist ein Handy nicht von einem
+ *   Tablet unterscheidbar; `auto` führt dort über den Tablet-Pfad ohnehin
+ *   zum Einschub oben.
  * - Android-Tablet: `auto`/`topsheet` → Einschub oben (Geräte-Default),
  *   `sidebar`/`popup` wie gespeichert.
  */
@@ -206,7 +154,9 @@ export function readerSurfaceFor(layout: Layout = currentLayout()): ReaderSurfac
   if (!isMobile()) {
     return mode === "popup" ? "popup" : "sidebar";
   }
-  if (layout === "compact") return "topsheet";
+  if (layout === "compact") {
+    return reading.source === "note" ? "popup" : "topsheet";
+  }
   if (mode === "sidebar") return "sidebar";
   if (mode === "popup") return "popup";
   return "topsheet";
