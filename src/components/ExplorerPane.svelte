@@ -9,17 +9,19 @@
    * `viewMode()` (Default geräteabhängig, Wahl gemerkt).
    *
    * Ordner-Farben (D6): der ⋯-Menü-Eintrag „Farbe" öffnet einen Swatch-
-   * Wähler über der Fix-Palette (`folderColors.ts`); gesetzt färbt der
-   * Punkt vor dem Ordnernamen. „Neuer Unterordner …" legt einen Unterpunkt
-   * an und navigiert hinein.
+   * Wähler über der Fix-Palette (`folderColors.ts`); gesetzt färbt die
+   * Zeile mit einer weichen Tönung der Farbe (Nutzer-Feedback Dez 2026:
+   * kein Farb-Punkt mehr). „Neuer Ordner" (Kopf-Menü) und „Neuer
+   * Unterordner …" (Ordner-Menü) öffnen den Anlege-Dialog
+   * (NewFolderDialog) mit Farbwahl und navigieren hinein.
    *
    * Suche (D4): ein gefülltes Suchfeld macht die Ansicht flach über alle
    * Ordner — jede Karte trägt ihr Ordner-Label; der Ordner-Filter gilt
    * nur ohne Query (das entscheidet `refreshNotes` im Backend). Der
    * Kategorie-Filter verengt im Drill-down die Direkt-Notizen.
    *
-   * Kopf-⋯-Menü (Dez 2026): Auswahl-Modus, Ansicht (Raster/Liste),
-   * „Neuer Ordner" und „Kategorien verwalten" stecken im ⋯-Menü rechts im
+   * Kopf-Options-Menü (Dez 2026): Auswahl-Modus, Ansicht (Raster/Liste),
+   * „Neuer Ordner" und „Kategorien verwalten" stecken im Options-Menü rechts im
    * Brotkrümel-Row — der Kopf bleibt auf Mobil schlank.
    *
    * Wiederverwendet: `NoteContextMenu`/`FolderPickerDialog` (Verschieben/
@@ -40,12 +42,10 @@
     requestDeleteNotes,
     refreshNotes,
     refreshTags,
-    refreshFolders,
     setActiveFolder,
     setActiveTag,
     setTagManagerOpen,
     setSearchQuery,
-    createFolder,
     renameFolder,
     setFolderColor,
     type Tag,
@@ -66,10 +66,11 @@
   import NoteContextMenu from "./NoteContextMenu.svelte";
   import FolderPickerDialog from "./FolderPickerDialog.svelte";
   import ActionIcon from "./ActionIcon.svelte";
+  import NewFolderDialog from "./NewFolderDialog.svelte";
   import { platform } from "../lib/platform.svelte";
   import { isMobile } from "../lib/layout.svelte";
   import { reading } from "../lib/reading.svelte";
-  import type { NoteSummary } from "../lib/api";
+  import type { Folder, NoteSummary } from "../lib/api";
 
   // Gespeicherten Views-Modus einmalig laden (idempotent; der Default
   // hängt live an der Plattform, siehe explorer.svelte.ts).
@@ -482,63 +483,27 @@
     return () => document.removeEventListener("keydown", onKey);
   });
 
-  // Neuer Unterordner: Inline-Zeile unter dem Elternordner; nach dem
-  // Anlegen navigiert der Explorer hinein (Drill-down fortsetzen).
+  // Neuer Unterordner: Dialog (NewFolderDialog) — Name und Farbe direkt
+  // (Nutzer-Feedback Dez 2026); nach dem Anlegen navigiert der Explorer
+  // hinein (Drill-down fortsetzen).
   let subfolderFor = $state<string | null>(null);
-  let subfolderDraft = $state("");
-  let subfolderError = $state<string | null>(null);
-  let subfolderInput = $state<HTMLInputElement | undefined>(undefined);
-
-  $effect(() => {
-    if (subfolderFor !== null) {
-      subfolderInput?.focus();
-    }
-  });
 
   function startSubfolder(folder: { id: string }): void {
     closeMenu();
-    subfolderError = null;
-    subfolderDraft = "";
     subfolderFor = folder.id;
   }
 
   function cancelSubfolder(): void {
     subfolderFor = null;
-    subfolderDraft = "";
-    subfolderError = null;
   }
 
-  async function commitSubfolder(): Promise<void> {
-    const parentId = subfolderFor;
-    if (parentId === null) return;
-    const name = subfolderDraft.trim();
-    if (!name) {
-      subfolderError = "Der Ordner-Name darf nicht leer sein.";
-      return;
-    }
-    try {
-      const created = await createFolder(name, parentId);
-      cancelSubfolder();
-      await refreshFolders();
-      await setActiveFolder(created.id);
-    } catch (e) {
-      // Backend-Fehler sind deutsch (u. a. Namenskollision je Parent).
-      subfolderError =
-        e instanceof Error ? e.message : "Unterordner konnte nicht angelegt werden.";
-    }
+  /** Nach erfolgreichem Anlegen: Dialog zu und in den neuen Ordner. */
+  async function onSubfolderCreated(folder: Folder): Promise<void> {
+    subfolderFor = null;
+    await setActiveFolder(folder.id);
   }
 
-  function onSubfolderKeydown(e: KeyboardEvent): void {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      void commitSubfolder();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      cancelSubfolder();
-    }
-  }
-
-  // --- Kopf-⋯-Menü (Dez 2026) ------------------------------------------------
+  // --- Kopf-Options-Menü (Dez 2026) ------------------------------------------------
   // Auswahl-Modus, Ansicht (Raster/Liste), „Neuer Ordner" und „Kategorien
   // verwalten" bündeln, um den Kopf auf Mobil zu entschacken. Muster: Tag-
   // Menü — Klick außerhalb und Escape schließen; nach der Aktion fließt der
@@ -568,61 +533,26 @@
     };
   });
 
-  // --- „Neuer Ordner" aus dem ⋯-Menü (Dez 2026) ------------------------------
-  // Inline-Zeile oben in der Liste. `newFolderAt` fixiert den Zielordner
-  // (Wurzel = null) beim Öffnen, damit eine Navigation zwischen Öffnen und
-  // Anlegen nichts verschiebt; nach dem Anlegen drillt der Explorer hinein.
+  // --- „Neuer Ordner" aus dem Options-Menü (Dez 2026) ------------------------------
+  // `newFolderAt` fixiert den Zielordner (Wurzel = null) beim Öffnen, damit
+  // eine Navigation zwischen Öffnen und Anlegen nichts verschiebt; der
+  // Dialog (NewFolderDialog) nimmt Name und Farbe direkt auf (Nutzer-
+  // Feedback Dez 2026), nach dem Anlegen drillt der Explorer hinein.
   let newFolderAt = $state<{ parentId: string | null } | null>(null);
-  let newFolderDraft = $state("");
-  let newFolderError = $state<string | null>(null);
-  let newFolderInput = $state<HTMLInputElement | undefined>(undefined);
-
-  $effect(() => {
-    if (newFolderAt !== null) {
-      newFolderInput?.focus();
-    }
-  });
 
   function startNewFolder(): void {
     moreOpen = false;
-    newFolderError = null;
-    newFolderDraft = "";
     newFolderAt = { parentId: ui.activeFolderId };
   }
 
   function cancelNewFolder(): void {
     newFolderAt = null;
-    newFolderDraft = "";
-    newFolderError = null;
   }
 
-  async function commitNewFolder(): Promise<void> {
-    const parentId = newFolderAt?.parentId ?? null;
-    const name = newFolderDraft.trim();
-    if (!name) {
-      newFolderError = "Der Ordner-Name darf nicht leer sein.";
-      return;
-    }
-    try {
-      const created = await createFolder(name, parentId);
-      cancelNewFolder();
-      await refreshFolders();
-      await setActiveFolder(created.id);
-    } catch (e) {
-      // Backend-Fehler sind deutsch (u. a. Namenskollision je Parent).
-      newFolderError =
-        e instanceof Error ? e.message : "Ordner konnte nicht angelegt werden.";
-    }
-  }
-
-  function onNewFolderKeydown(e: KeyboardEvent): void {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      void commitNewFolder();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      cancelNewFolder();
-    }
+  /** Nach erfolgreichem Anlegen: Dialog zu und in den neuen Ordner. */
+  async function onNewFolderCreated(folder: Folder): Promise<void> {
+    newFolderAt = null;
+    await setActiveFolder(folder.id);
   }
 
   // --- Kontextmenü + Ordner-Picker (Notizen, add-note-folders 4.1/4.2) ------
@@ -760,10 +690,11 @@
         {/each}
       </nav>
       <div class="head-actions">
-        <!-- ⋯-Menü (Dez 2026): Auswahl-Modus (D8), Ansicht Grid/Liste (D5),
-             „Neuer Ordner" und „Kategorien verwalten" — gebündelt, damit der
-             Kopf auf Mobil schlank bleibt. Starter für die Auswahl bleiben
-             Ctrl/Cmd-Klick (Desktop) und langer Druck (Touch). -->
+        <!-- Options-Menü (Dez 2026, Slider-Icon): Auswahl-Modus (D8),
+             Ansicht Grid/Liste (D5), „Neuer Ordner" und „Kategorien
+             verwalten" — gebündelt, damit der Kopf auf Mobil schlank
+             bleibt. Starter für die Auswahl bleiben Ctrl/Cmd-Klick
+             (Desktop) und langer Druck (Touch). -->
         <div class="more-wrap" bind:this={moreWrapEl}>
           <button
             type="button"
@@ -780,9 +711,9 @@
             bind:this={moreTriggerEl}
           >
             <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none" />
-              <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
-              <circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none" />
+              <path d="M4 7h6M15 7h5M4 17h2.5M11.5 17h8.5" />
+              <circle cx="12.5" cy="7" r="2.5" />
+              <circle cx="9" cy="17" r="2.5" />
             </svg>
           </button>
           {#if moreOpen}
@@ -1072,46 +1003,14 @@
 
   <div class="list-scroll" bind:this={scrollEl} data-testid="list-scroll">
     {#if newFolderAt !== null}
-      <!-- „Neuer Ordner" (⋯-Menü): Inline-Zeile über der Ordner-Ebene;
-           Zielordner ist beim Öffnen fixiert (`newFolderAt`). -->
-      <div class="new-folder-row" data-testid="folder-new-row">
-        <input
-          class="rename-input"
-          type="text"
-          placeholder="Name des Ordners…"
-          aria-label="Neuen Ordner anlegen"
-          bind:value={newFolderDraft}
-          data-testid="folder-new-input"
-          onkeydown={onNewFolderKeydown}
-          bind:this={newFolderInput}
-        />
-        <button
-          type="button"
-          class="rename-check"
-          title="Ordner anlegen"
-          disabled={!newFolderDraft.trim()}
-          data-testid="folder-new-confirm"
-          onclick={() => void commitNewFolder()}
-        >
-          <svg class="rename-ico" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 12.5l5 5L20 6.5" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          class="rename-x"
-          title="Abbrechen"
-          data-testid="folder-new-cancel"
-          onclick={cancelNewFolder}
-        >
-          <svg class="rename-ico" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
-        </button>
-      </div>
-      {#if newFolderError}
-        <div class="rename-error" data-testid="folder-new-error">{newFolderError}</div>
-      {/if}
+      <!-- „Neuer Ordner" (Options-Menü): Dialog mit Name und Farbe direkt
+           (Nutzer-Feedback Dez 2026); Zielordner ist beim Öffnen fixiert
+           (`newFolderAt`). -->
+      <NewFolderDialog
+        parentId={newFolderAt.parentId}
+        onCreated={onNewFolderCreated}
+        onClose={cancelNewFolder}
+      />
     {/if}
 
     <!-- Ordner-Ebene (Drill-down): nur ohne Suche (D4). -->
@@ -1162,8 +1061,14 @@
             {/if}
           {:else}
             <div
-              class={["folder-row", isSelected(folder.id) && "selected"]}
+              class={[
+                "folder-row",
+                isSelected(folder.id) && "selected",
+                folder.color && "tinted",
+              ]}
               data-selected={isSelected(folder.id)}
+              data-testid={`folder-row-${folder.id}`}
+              style={folder.color ? `--folder-tint: ${folder.color}` : undefined}
             >
               <button
                 type="button"
@@ -1176,29 +1081,20 @@
                 ontouchend={pressEnd}
                 ontouchcancel={pressCancel}
               >
-                {#if folder.color}
-                  <!-- Farb-Punkt (D6): die gespeicherte Farbe der Palette. -->
-                  <span
-                    class="folder-dot"
-                    style:background={folder.color}
-                    data-testid={`folder-dot-${folder.id}`}
-                  ></span>
-                {:else}
-                  <svg class="folder-ico" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      d="M3 8V6a2 2 0 0 1 2-2h4.5a2 2 0 0 1 1.4.6L12.4 6H19a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"
-                    />
-                  </svg>
-                {/if}
+                <!-- Ordner-Icon: die Farbe ist kein eigener Punkt mehr
+                     (Nutzer-Feedback Dez 2026), sondern trägt die
+                     Tönung des Zeilen-Hintergrunds (`tinted`). -->
+                <svg class="folder-ico" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M3 8V6a2 2 0 0 1 2-2h4.5a2 2 0 0 1 1.4.6L12.4 6H19a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"
+                  />
+                </svg>
                 <span class="folder-name">{folder.name}</span>
                 <!-- Direkt-Zähler (Badge-Regel D3): was beim Reingehen
                      sichtbar ist, nicht die rekursive Summe. -->
                 <span class="folder-count" data-testid={`folder-count-${folder.id}`}>
                   {folder.noteCount}
                 </span>
-                <svg class="folder-chevron" viewBox="0 0 24 24" aria-hidden="true">
-                  <polyline points="9 6 15 12 9 18" />
-                </svg>
               </button>
               <button
                 type="button"
@@ -1211,52 +1107,21 @@
                 }}
               >
                 <svg class="folder-more-ico" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none" />
-                  <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
-                  <circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none" />
+                  <path d="M4 7h6M15 7h5M4 17h2.5M11.5 17h8.5" />
+                  <circle cx="12.5" cy="7" r="2.5" />
+                  <circle cx="9" cy="17" r="2.5" />
                 </svg>
               </button>
             </div>
             {#if subfolderFor === folder.id}
-              <!-- Neuer Unterordner: Inline-Zeile unter dem Elternordner. -->
-              <div class="sub-row">
-                <input
-                  class="rename-input"
-                  type="text"
-                  placeholder="Name des Unterordners…"
-                  aria-label={`Neuen Unterordner in „${folder.name}“ anlegen`}
-                  bind:value={subfolderDraft}
-                  data-testid="folder-sub-input"
-                  onkeydown={onSubfolderKeydown}
-                  bind:this={subfolderInput}
-                />
-                <button
-                  type="button"
-                  class="rename-check"
-                  title="Unterordner anlegen"
-                  disabled={!subfolderDraft.trim()}
-                  data-testid="folder-sub-confirm"
-                  onclick={() => void commitSubfolder()}
-                >
-                  <svg class="rename-ico" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M4 12.5l5 5L20 6.5" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  class="rename-x"
-                  title="Abbrechen"
-                  data-testid="folder-sub-cancel"
-                  onclick={cancelSubfolder}
-                >
-                  <svg class="rename-ico" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M6 6l12 12M18 6L6 18" />
-                  </svg>
-                </button>
-              </div>
-              {#if subfolderError}
-                <div class="rename-error" data-testid="folder-sub-error">{subfolderError}</div>
-              {/if}
+              <!-- Neuer Unterordner: Dialog mit Name und Farbe; der
+                   Eltern-Name trägt Titel und Placeholder. -->
+              <NewFolderDialog
+                parentId={folder.id}
+                parentName={folder.name}
+                onCreated={onSubfolderCreated}
+                onClose={cancelSubfolder}
+              />
             {/if}
           {/if}
         {/each}
@@ -1547,8 +1412,8 @@
     gap: 8px;
     flex: none;
   }
-  /* ⋯-Menü (Dez 2026): Untermenü für Auswahl, Ansicht und Ordner-
-     Verwaltung; verankert unter dem ⋯-Auslöser, über der Liste (z 40). */
+  /* Options-Menü (Dez 2026): Untermenü für Auswahl, Ansicht und Ordner-
+     Verwaltung; verankert unter dem Options-Auslöser, über der Liste (z 40). */
   .more-wrap {
     position: relative;
     flex: none;
@@ -1778,6 +1643,20 @@
     overflow-y: auto;
     padding: 0 16px 16px;
     min-height: 0;
+    /* Gemeinsame Spalten-Basis für Ordner- UND Notizen-Raster: beide Grids
+       lesen denselben Wert, damit Karten in beiden Ansichten immer exakt
+       gleich breit sind (Nutzer-Feedback Dez 2026: Ordner waren schmaler als
+       die Notizen). Wert = bisherige Notizen-Breite, also werden die Ordner
+       auf ihre Breite-angleichen, nicht umgekehrt. */
+    --card-col-min: 230px;
+  }
+  /* Desktop dichter: eine Spalte mehr als in der Basis-Breite (Nutzer-Feedback
+     Dez 2026). Kleinere Mindestbreite → auto-fill ergibt eine Extra-Spalte;
+     beide Raster ziehen automatisch nach und bleiben gleich breit. */
+  @media (min-width: 1024px) {
+    .list-scroll {
+      --card-col-min: 200px;
+    }
   }
   .empty {
     color: var(--faint);
@@ -1864,7 +1743,7 @@
   }
   .folders-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(var(--card-col-min), 1fr));
     gap: 8px;
   }
   .folder-row {
@@ -1880,6 +1759,14 @@
     border: 1px solid var(--line);
     border-radius: 12px;
     background: var(--panel);
+  }
+  /* Ordner-Farbe als Zeilen-Hintergrund (Nutzer-Feedback Dez 2026): kein
+     Farb-Punkt mehr, die Zeile trägt die Tönung der Ordner-Farbe
+     (--folder-tint per style gesetzt); 18 % sind deutlich sichtbar, ohne
+     den Text zu erdrücken. Hover und Auswahl (spätere, gleichrangige
+     Regeln) dürfen überstrahlen. */
+  .folder-row.tinted {
+    background: color-mix(in srgb, var(--folder-tint) 18%, var(--panel));
   }
   .folder-row:hover {
     border-color: var(--line-strong);
@@ -1921,13 +1808,6 @@
     border-color: var(--accent);
     background: var(--accent-soft);
   }
-  /* Farb-Punkt (D6): 10 px, Kontrast ≥ 3:1 ist per Palette gesichert. */
-  .folder-dot {
-    flex: none;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-  }
   .folder-ico {
     width: 17px;
     height: 17px;
@@ -1956,18 +1836,8 @@
     font-weight: 650;
     text-align: center;
   }
-  .folder-chevron {
-    width: 14px;
-    height: 14px;
-    stroke: var(--faint);
-    fill: none;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    flex: none;
-  }
-  /* ⋯-Button: wie bei den Notizen per Hover erreichbar, auf Android
-     (platform_kind) immer sichtbar. */
+  /* Options-Button (Slider-Icon, Nutzer-Entscheidung Dez 2026): wie bei den
+     Notizen per Hover erreichbar, auf Android (platform_kind) immer sichtbar. */
   .folder-more {
     flex: none;
     width: 28px;
@@ -1990,13 +1860,20 @@
     opacity: 1;
     pointer-events: auto;
   }
+  /* Keine eigene Hover-Fläche (Nutzer-Entscheidung Dez 2026): der Zeilen-
+     Hover deckt den Button einheitlich ab; nur die Icon-Färbung reagiert. */
   .folder-more:hover {
     color: var(--text);
-    background: var(--panel-3);
   }
   .folder-more-ico {
     width: 16px;
     height: 16px;
+    /* Slider-Glyphe (Linien + Knöpfe) als Strich-Zeichnung. */
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   @media (hover: none) {
     .folder-more {
@@ -2005,23 +1882,12 @@
     }
   }
 
-  /* --- Inline-Umbenennen + Neuer Unterordner (Muster: FolderTree) ---------- */
-  .rename-row,
-  .sub-row {
+  /* --- Inline-Umbenennen (Muster: FolderTree) -------------------------------- */
+  .rename-row {
     display: flex;
     align-items: center;
     gap: 4px;
     padding: 2px 0;
-  }
-  .sub-row {
-    padding-left: 26px;
-  }
-  /* „Neuer Ordner" (⋯-Menü): wie die Unterordner-Zeile, ohne Einrückung. */
-  .new-folder-row {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px 0 8px;
   }
   .rename-input {
     flex: 1;
@@ -2144,7 +2010,7 @@
   }
   .notes-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(var(--card-col-min), 1fr));
     gap: 8px;
   }
   .note-card {

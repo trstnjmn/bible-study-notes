@@ -12,11 +12,11 @@
  *   die rekursive Summe.
  * - Suche füllt flach über alle Ordner (Karten mit Ordner-Label), der
  *   Tag-Filter verengt im Drill-down die Direkt-Notizen.
- * - Views-Umschalter Grid/Liste im ⋯-Menü (Default geräteabhängig, Wahl
- *   persistiert); dort auch „Neuer Ordner" (Inline-Zeile) und
+ * - Views-Umschalter Grid/Liste im Options-Menü (Default geräteabhängig, Wahl
+ *   persistiert); dort auch „Neuer Ordner" (Dialog mit Farbwahl, Dez 2026) und
  *   „Kategorien verwalten" (Dez 2026, Kopf entschlacken).
  * - Ordner-⋯-Menü (FolderTreeMenu): Umbenennen (Inline), Farbe (Swatch-
- *   Palette), „Neuer Unterordner …" (Inline, navigiert hinein), Löschen.
+ *   Palette), „Neuer Unterordner …" (Dialog, navigiert hinein), Löschen.
  * - Mehrfachauswahl (Task 5.1, Design D8): Mode-Schalter, Ctrl/Cmd-Klick und
  *   langer Druck starten den Modus; Action-Bar mit Sammel-Löschen/-Verschieben/-
  *   Kopieren (Notizen) bzw. -Löschen/-Verschieben (Ordner); nach der Aktion
@@ -341,7 +341,7 @@ describe("Views-Umschalter im ⋯-Menü", () => {
   });
 });
 
-describe("⋯-Menü im Kopf (Auswahl/Ansicht/Ordner/Kategorien)", () => {
+describe("Options-Menü im Kopf (Auswahl/Ansicht/Ordner/Kategorien)", () => {
   it("listet alle fünf Einträge; Escape schließt", async () => {
     await seed({ title: "X" });
     await renderExplorer();
@@ -357,18 +357,28 @@ describe("⋯-Menü im Kopf (Auswahl/Ansicht/Ordner/Kategorien)", () => {
     expect(screen.queryByTestId("explorer-more-menu")).toBeNull();
   });
 
-  it("Neuer Ordner aus der Wurzel: Inline-Zeile, anlegen, hineinnavieren", async () => {
+  it("Trägt das Slider-Icon als Auslöser (Nutzer-Entscheidung Dez 2026)", async () => {
+    await renderExplorer();
+    // Zwei Linien mit Knöpfen: das Auslöser-Icon signalisiert „einstellen“
+    // (Ansicht/Sortierung), nicht „mehr“ — die drei Punkte sind weg.
+    const paths = Array.from(
+      screen.getByTestId("explorer-more").querySelectorAll("svg path"),
+    ).map((p) => p.getAttribute("d"));
+    expect(paths).toContain("M4 7h6M15 7h5M4 17h2.5M11.5 17h8.5");
+  });
+
+  it("Neuer Ordner aus der Wurzel: Dialog, anlegen, hineinnavieren", async () => {
     await renderExplorer();
     await fireEvent.click(screen.getByTestId("explorer-more"));
     await fireEvent.click(screen.getByTestId("new-folder"));
-    expect(screen.getByTestId("folder-new-row")).toBeTruthy();
+    expect(screen.getByTestId("folder-new-dialog")).toBeTruthy();
     const input = screen.getByTestId("folder-new-input") as HTMLInputElement;
     await fireEvent.input(input, { target: { value: "Neue Sammlung" } });
     await fireEvent.click(screen.getByTestId("folder-new-confirm"));
     // Anlegen ist async (Backend + Refresh + Navigation): bis zum Schluss
     // warten — die Navigation läuft erst nach dem Refresh.
     await vi.waitFor(() => {
-      expect(screen.queryByTestId("folder-new-row")).toBeNull();
+      expect(screen.queryByTestId("folder-new-dialog")).toBeNull();
       const created = foldersState.list.find((f) => f.name === "Neue Sammlung");
       expect(created).toBeTruthy();
       expect(created?.parentId).toBeNull();
@@ -401,7 +411,7 @@ describe("⋯-Menü im Kopf (Auswahl/Ansicht/Ordner/Kategorien)", () => {
     await fireEvent.click(screen.getByTestId("explorer-more"));
     await fireEvent.click(screen.getByTestId("new-folder"));
     await fireEvent.click(screen.getByTestId("folder-new-cancel"));
-    expect(screen.queryByTestId("folder-new-row")).toBeNull();
+    expect(screen.queryByTestId("folder-new-dialog")).toBeNull();
     expect(foldersState.list.length).toBe(0);
     // Erneut öffnen; Enter mit leerem Feld → Fehler, Zeile bleibt offen.
     await fireEvent.click(screen.getByTestId("explorer-more"));
@@ -411,8 +421,55 @@ describe("⋯-Menü im Kopf (Auswahl/Ansicht/Ordner/Kategorien)", () => {
     await vi.waitFor(() => {
       expect(screen.getByTestId("folder-new-error").textContent).toContain("leer");
     });
-    expect(screen.getByTestId("folder-new-row")).toBeTruthy();
+    expect(screen.getByTestId("folder-new-dialog")).toBeTruthy();
     expect(foldersState.list.length).toBe(0);
+  });
+  it("Anlege-Dialog: Farbe direkt bei der Erstellung wählen (Nutzer-Feedback Dez 2026)", async () => {
+    await renderExplorer();
+    await fireEvent.click(screen.getByTestId("explorer-more"));
+    await fireEvent.click(screen.getByTestId("new-folder"));
+    expect(screen.getByTestId("folder-new-dialog")).toBeTruthy();
+    // Swatches stehen im Dialog; „c36d67" ist der erste Paletten-Ton.
+    await fireEvent.click(screen.getByTestId("folder-new-color-c36d67"));
+    expect(
+      screen
+        .getByTestId("folder-new-color-c36d67")
+        .classList.contains("selected"),
+    ).toBe(true);
+    const input = screen.getByTestId("folder-new-input");
+    await fireEvent.input(input, { target: { value: "Gedichte" } });
+    await fireEvent.click(screen.getByTestId("folder-new-confirm"));
+    await vi.waitFor(() => {
+      const created = foldersState.list.find((f) => f.name === "Gedichte");
+      expect(created).toBeTruthy();
+      expect(created?.color).toBe("#c36d67");
+    });
+  });
+
+  it("Anlege-Dialog: Swatch wählen und zurück auf „Keine Farbe“ toggelt", async () => {
+    await renderExplorer();
+    await fireEvent.click(screen.getByTestId("explorer-more"));
+    await fireEvent.click(screen.getByTestId("new-folder"));
+    // Default ist „Keine Farbe"; ein Ton wird gewählt und wieder gelöst.
+    expect(
+      screen.getByTestId("folder-new-color-none").getAttribute("aria-pressed"),
+    ).toBe("true");
+    await fireEvent.click(screen.getByTestId("folder-new-color-c36d67"));
+    expect(
+      screen.getByTestId("folder-new-color-c36d67").getAttribute("aria-pressed"),
+    ).toBe("true");
+    await fireEvent.click(screen.getByTestId("folder-new-color-none"));
+    expect(
+      screen.getByTestId("folder-new-color-none").getAttribute("aria-pressed"),
+    ).toBe("true");
+    const input = screen.getByTestId("folder-new-input");
+    await fireEvent.input(input, { target: { value: "Ohne Ton" } });
+    await fireEvent.click(screen.getByTestId("folder-new-confirm"));
+    await vi.waitFor(() => {
+      const created = foldersState.list.find((f) => f.name === "Ohne Ton");
+      expect(created).toBeTruthy();
+      expect(created?.color).toBeNull();
+    });
   });
 });
 
@@ -821,7 +878,17 @@ describe("Verschieben und Kopieren über den Picker (portiert)", () => {
   });
 });
 
-describe("Ordner-⋯-Menü", () => {
+describe("Ordner-Options-Menü", () => {
+  it("Trägt das Slider-Icon als Menü-Auslöser (Nutzer-Entscheidung Dez 2026)", async () => {
+    const { famId } = await familyFixture();
+    await renderExplorer();
+    // Gleiches Glyphe-Muster wie im Kopf: zwei Linien mit Knöpfen, die drei
+    // Punkte sind auf der Ordner-Zeile weg.
+    const paths = Array.from(
+      screen.getByTestId(`folder-more-${famId}`).querySelectorAll("svg path"),
+    ).map((p) => p.getAttribute("d"));
+    expect(paths).toContain("M4 7h6M15 7h5M4 17h2.5M11.5 17h8.5");
+  });
   it("Umbenennen benennt inline um (Enter bestätigt)", async () => {
     const { famId } = await familyFixture();
     await renderExplorer();
@@ -860,7 +927,7 @@ describe("Ordner-⋯-Menü", () => {
     expect(foldersState.list.find((f) => f.id === famId)?.name).toBe("Familie");
   });
 
-  it("Farbe setzt den Swatch, färbt den Punkt und „Keine Farbe“ nimmt ihn weg", async () => {
+  it("Farbe setzt den Swatch und färbt die Zeile; „Keine Farbe“ nimmt die Tönung weg", async () => {
     const { famId } = await familyFixture();
     await renderExplorer();
     await fireEvent.click(screen.getByTestId(`folder-more-${famId}`));
@@ -872,22 +939,39 @@ describe("Ordner-⋯-Menü", () => {
         foldersState.list.find((f) => f.id === famId)?.color,
       ).toBe("#3893c2"),
     );
-    // Farb-Punkt steht vor dem Ordnernamen.
-    expect(screen.getByTestId(`folder-dot-${famId}`)).toBeTruthy();
+    // Kein Farb-Punkt mehr (Nutzer-Feedback Dez 2026): die Farbe trägt die
+    // Tönung des Zeilen-Hintergrunds.
+    expect(screen.queryByTestId(`folder-dot-${famId}`)).toBeNull();
+    expect(
+      screen.getByTestId(`folder-row-${famId}`).classList.contains("tinted"),
+    ).toBe(true);
     // Erneut geöffnet: der Swatch ist gewählt.
     await fireEvent.click(screen.getByTestId(`folder-more-${famId}`));
     await fireEvent.click(screen.getByTestId("folder-ctx-color"));
     expect(
       screen.getByTestId("folder-color-3893c2").classList.contains("selected"),
     ).toBe(true);
-    // „Keine Farbe" entfernt wieder.
+    // „Keine Farbe“ entfernt wieder.
     await fireEvent.click(screen.getByTestId("folder-color-none"));
     await vi.waitFor(() =>
       expect(
         foldersState.list.find((f) => f.id === famId)?.color,
       ).toBeNull(),
     );
-    expect(screen.queryByTestId(`folder-dot-${famId}`)).toBeNull();
+    expect(
+      screen.getByTestId(`folder-row-${famId}`).classList.contains("tinted"),
+    ).toBe(false);
+  });
+
+  it("Unterordner-Dialog trägt den Eltern-Namen im Titel", async () => {
+    const { famId } = await familyFixture();
+    await renderExplorer();
+    await fireEvent.click(screen.getByTestId(`folder-more-${famId}`));
+    await fireEvent.click(screen.getByTestId("folder-ctx-subfolder"));
+    expect(screen.getByTestId("folder-new-dialog")).toBeTruthy();
+    expect(screen.getByTestId("folder-new-title").textContent).toContain(
+      "Familie",
+    );
   });
 
   it("„Neuer Unterordner …“ legt an und navigiert hinein", async () => {
@@ -895,9 +979,9 @@ describe("Ordner-⋯-Menü", () => {
     await renderExplorer();
     await fireEvent.click(screen.getByTestId(`folder-more-${famId}`));
     await fireEvent.click(screen.getByTestId("folder-ctx-subfolder"));
-    const input = screen.getByTestId("folder-sub-input");
+    const input = screen.getByTestId("folder-new-input");
     await fireEvent.input(input, { target: { value: "Termine" } });
-    await fireEvent.click(screen.getByTestId("folder-sub-confirm"));
+    await fireEvent.click(screen.getByTestId("folder-new-confirm"));
     await vi.waitFor(() => {
       const created = foldersState.list.find((f) => f.name === "Termine");
       expect(created).toBeTruthy();
@@ -912,17 +996,17 @@ describe("Ordner-⋯-Menü", () => {
     await renderExplorer();
     await fireEvent.click(screen.getByTestId(`folder-more-${famId}`));
     await fireEvent.click(screen.getByTestId("folder-ctx-subfolder"));
-    const input = screen.getByTestId("folder-sub-input");
+    const input = screen.getByTestId("folder-new-input");
     // „Briefe" existiert unter „Familie" schon.
     await fireEvent.input(input, { target: { value: "Briefe" } });
-    await fireEvent.click(screen.getByTestId("folder-sub-confirm"));
+    await fireEvent.click(screen.getByTestId("folder-new-confirm"));
     await vi.waitFor(() =>
-      expect(screen.getByTestId("folder-sub-error").textContent).toContain(
+      expect(screen.getByTestId("folder-new-error").textContent).toContain(
         "existiert bereits",
       ),
     );
-    // Zeile bleibt offen, es entstand kein zweiter Ordner.
-    expect(screen.getByTestId("folder-sub-input")).toBeTruthy();
+    // Dialog bleibt offen, es entstand kein zweiter Ordner.
+    expect(screen.getByTestId("folder-new-input")).toBeTruthy();
     expect(foldersState.list.filter((f) => f.name === "Briefe").length).toBe(1);
   });
 
