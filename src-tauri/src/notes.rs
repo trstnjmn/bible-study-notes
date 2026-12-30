@@ -333,9 +333,10 @@ pub fn notes_create(db: tauri::State<Db>, input: NoteCreateInput) -> Result<Note
 
 /// Listet Notizen (optional nach Ordner, Tag und/oder Suchtext gefiltert).
 /// Interne Funktion. Der Tag-Filter ist der einzige Kategorie-/Tag-Filter
-/// (vereintes System: Kategorien sind normale Tags). Der Ordner-Filter
-/// umfasst den Ordner selbst plus alle Unterordner (rekursiv, Spec:
-/// note-folders); `None` heißt „Alle Notizen“ (Wurzel).
+/// (vereintes System: Kategorien sind normale Tags). Der Ordner-Filter ist
+/// DIREKT (nur Notizen im Ordner selbst, keine Unterordner — Explorer
+/// Drill-down, Spec: note-folders — Navigate into folders); `None` heißt
+/// „Alle Notizen“ (Wurzel).
 pub fn list_notes(
     conn: &rusqlite::Connection,
     tag: Option<String>,
@@ -376,18 +377,13 @@ pub fn list_notes(
 
     // Platzhalter dynamisch durchnummerieren: SQLite verlangt lückenlose
     // ?1..?n, wenn nicht alle Filter gesetzt sind. Der Ordner-Filter steht
-    // zuerst im SQL (WITH-CTE), seine Platzhalter kommen zuerst in die Liste.
+    // zuerst im SQL, seine Platzhalter kommen zuerst in die Liste.
     let mut sql = String::new();
     let mut params: Vec<String> = Vec::new();
     if let Some(f) = &folder_filter {
         params.push(f.clone());
         sql.push_str(&format!(
-            "WITH RECURSIVE sub(fid) AS (
-                 SELECT ?1
-                 UNION ALL
-                 SELECT fo.id FROM folders fo JOIN sub ON fo.parent_id = sub.fid
-             )
-             SELECT {SUMMARY_COLS} FROM notes WHERE folder_id IN (SELECT fid FROM sub)"
+            "SELECT {SUMMARY_COLS} FROM notes WHERE folder_id = ?1"
         ));
     } else {
         sql.push_str(&format!("SELECT {SUMMARY_COLS} FROM notes WHERE 1=1"));
@@ -581,6 +577,135 @@ pub fn notes_duplicate(
 ) -> Result<Note, AppError> {
     let mut conn = db.0.lock().map_err(|_| AppError::Locked)?;
     duplicate_note(&mut conn, &note_id, folder_id.as_deref())
+}
+
+/// Weist mehreren Notizen einen Ordner zu (`None` = Wurzel). Alles oder
+/// nichts: fehlt eine Notiz oder der Ziel-Ordner, ändert sich nichts
+/// (Spec: note-folders — Multi-selection and bulk actions). Interne Funktion.
+pub fn bulk_set_note_folders(
+    conn: &rusqlite::Connection,
+    ids: &[String],
+    folder_id: Option<&str>,
+) -> Result<usize, AppError> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    crate::folders::ensure_parent_exists(conn, folder_id)?;
+    for id in ids {
+        let exists: Option<String> = conn
+            .query_row("SELECT id FROM notes WHERE id = ?1", params![id], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        if exists.is_none() {
+            return Err(AppError::NotFound(id.clone()));
+        }
+    }
+    // Platzhalter: ?1 = folder_id, ?2..?n = Notizen-IDs.
+    let ph: Vec<String> = (2..=ids.len() + 1).map(|i| format!("?{i}")).collect();
+    let sql = format!("UPDATE notes SET folder_id = ?1 WHERE id IN ({})", ph.join(", "));
+    let mut params: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(ids.len() + 1);
+    params.push(&folder_id);
+    for id in ids {
+        params.push(id);
+    }
+    let changed = conn.execute(&sql, params.as_slice())?;
+    Ok(changed)
+}
+
+#[tauri::command]
+pub fn notes_bulk_move(
+    db: tauri::State<Db>,
+    ids: Vec<String>,
+    folder_id: Option<String>,
+) -> Result<usize, AppError> {
+    let conn = db.0.lock().map_err(|_| AppError::Locked)?;
+    bulk_set_note_folders(&conn, &ids, folder_id.as_deref())
+}
+
+/// Kopiert mehreren Notizen 1:1 in einen Ordner (`None` = Wurzel): je
+/// Notiz ein Duplikat (neue UUID, Titel/Inhalt/Formatierung/Tags wie beim
+/// `note_duplicate`), Originale unverändert. Eine Transaktion über alle
+/// Kopien: schlägt eine fehl, gibt es keine Kopien (Spec: note-folders —
+/// Multi-selection and bulk actions). Interne Funktion.
+pub fn bulk_duplicate_notes(
+    conn: &mut rusqlite::Connection,
+    ids: &[String],
+    folder_id: Option<&str>,
+) -> Result<Vec<Note>, AppError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    crate::folders::ensure_parent_exists(conn, folder_id)?;
+    for id in ids {
+        let exists: Option<String> = conn
+            .query_row("SELECT id FROM notes WHERE id = ?1", params![id], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        if exists.is_none() {
+            return Err(AppError::NotFound(id.clone()));
+        }
+    }
+    let tx = conn.transaction()?;
+    let mut copies = Vec::with_capacity(ids.len());
+    for id in ids {
+        let source = get_note(&tx, id)?;
+        let input = NoteCreateInput {
+            title: source.title.clone(),
+            body_json: source.body_json.clone(),
+            source_kind: Some(source.source_kind.clone()),
+            tags: Some(source.tags.iter().map(|t| t.id.clone()).collect()),
+            folder_id: None,
+        };
+        let copy = create_note_in_tx(&tx, input)?;
+        tx.execute(
+            "UPDATE notes SET folder_id = ?1 WHERE id = ?2",
+            params![folder_id, copy.id],
+        )?;
+        copies.push(get_note(&tx, &copy.id)?);
+    }
+    tx.commit()?;
+    Ok(copies)
+}
+
+#[tauri::command]
+pub fn notes_bulk_copy(
+    db: tauri::State<Db>,
+    ids: Vec<String>,
+    folder_id: Option<String>,
+) -> Result<Vec<Note>, AppError> {
+    let mut conn = db.0.lock().map_err(|_| AppError::Locked)?;
+    bulk_duplicate_notes(&mut conn, &ids, folder_id.as_deref())
+}
+
+/// Löscht mehrere Notizen. Alles oder nichts: fehlt eine Notiz, ändert
+/// sich nichts (Spec: note-folders — Multi-selection and bulk actions).
+/// Interne Funktion.
+pub fn bulk_delete_notes(conn: &rusqlite::Connection, ids: &[String]) -> Result<usize, AppError> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    for id in ids {
+        let exists: Option<String> = conn
+            .query_row("SELECT id FROM notes WHERE id = ?1", params![id], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        if exists.is_none() {
+            return Err(AppError::NotFound(id.clone()));
+        }
+    }
+    let ph: Vec<String> = (1..=ids.len()).map(|i| format!("?{i}")).collect();
+    let sql = format!("DELETE FROM notes WHERE id IN ({})", ph.join(", "));
+    let changed = conn.execute(&sql, rusqlite::params_from_iter(ids.iter()))?;
+    Ok(changed)
+}
+
+#[tauri::command]
+pub fn notes_bulk_delete(db: tauri::State<Db>, ids: Vec<String>) -> Result<usize, AppError> {
+    let conn = db.0.lock().map_err(|_| AppError::Locked)?;
+    bulk_delete_notes(&conn, &ids)
 }
 
 #[cfg(test)]
@@ -916,7 +1041,7 @@ mod tests {
     }
 
     #[test]
-    fn list_folder_filter_includes_subfolders_and_combines() {
+    fn list_folder_filter_is_direct_and_combines() {
         let db = test_db();
         let mut conn = db.0.lock().unwrap();
         let ober = crate::folders::create_folder(&conn, "Ober", None).unwrap();
@@ -932,26 +1057,127 @@ mod tests {
         set_note_folder(&conn, &n2.id, Some(&mitte.id)).unwrap();
         set_note_folder(&conn, &n3.id, Some(&tief.id)).unwrap();
 
-        // Filter „Ober“: alle drei Unterordner-Notizen.
+        // Filter „Ober“ (direkt, Explorer Drill-down): nur n1 — Notizen
+        // aus Unterordnern erscheinen nicht mehr (Spec: note-folders —
+        // Navigate into folders).
         let in_ober = list_notes(&conn, None, Some(ober.id.clone()), None).unwrap();
         let mut titles: Vec<&str> = in_ober.iter().map(|n| n.title.as_str()).collect();
         titles.sort();
-        assert_eq!(titles, vec!["n1", "n2", "n3"]);
-        // Filter „Mitte“: n2 + n3.
+        assert_eq!(titles, vec!["n1"]);
+        // Filter „Mitte“: nur n2.
         let in_mitte = list_notes(&conn, None, Some(mitte.id.clone()), None).unwrap();
-        assert_eq!(in_mitte.len(), 2);
+        assert_eq!(in_mitte.len(), 1);
+        assert_eq!(in_mitte[0].title, "n2");
         // Filter „Tief“: nur n3.
         let in_tief = list_notes(&conn, None, Some(tief.id.clone()), None).unwrap();
         assert_eq!(in_tief.len(), 1);
         assert_eq!(in_tief[0].title, "n3");
-        // Kombination mit Suche: nur die gesuchte Notiz im Ordnerbaum.
+        // Kombination mit Suche: nur die gesuchte Notiz im Ordner selbst.
         let combo = list_notes(&conn, None, Some(ober.id.clone()), Some("psalm".into())).unwrap();
-        assert_eq!(combo.len(), 1);
-        assert_eq!(combo[0].title, "n3");
+        assert!(combo.is_empty(), "n3 liegt in „Tief“, nicht direkt in „Ober“");
+        let combo2 = list_notes(&conn, None, Some(tief.id.clone()), Some("psalm".into())).unwrap();
+        assert_eq!(combo2.len(), 1);
+        assert_eq!(combo2[0].title, "n3");
         // Wurzel (None): alle Notizen, egal welcher Ordner.
         let all = list_notes(&conn, None, None, None).unwrap();
         assert_eq!(all.len(), 4);
         // Unbekannter Ordner: Fehler.
         assert!(list_notes(&conn, None, Some("gibts-nicht".into()), None).is_err());
+    }
+
+    #[test]
+    fn bulk_move_assigns_all_notes_or_none() {
+        let db = test_db();
+        let mut conn = db.0.lock().unwrap();
+        let ziel = crate::folders::create_folder(&conn, "Ziel", None).unwrap();
+        let n1 = make_note(&mut conn, "n1", "eins");
+        let n2 = make_note(&mut conn, "n2", "zwei");
+        let ids = vec![n1.id.clone(), n2.id.clone()];
+        let changed = bulk_set_note_folders(&conn, &ids, Some(&ziel.id)).unwrap();
+        assert_eq!(changed, 2);
+        for id in [&n1.id, &n2.id] {
+            let n = get_note(&conn, id).unwrap();
+            assert_eq!(n.folder_id.as_deref(), Some(ziel.id.as_str()));
+        }
+        // Alles oder nichts: eine unbekannte Notiz → keine Änderung.
+        let n3 = make_note(&mut conn, "n3", "drei");
+        let ids_bad = vec![n1.id.clone(), n3.id.clone(), "gibts-nicht".into()];
+        assert!(bulk_set_note_folders(&conn, &ids_bad, Some(&ziel.id)).is_err());
+        assert_eq!(
+            get_note(&conn, &n3.id).unwrap().folder_id,
+            None,
+            "n3 bleibt auf der Wurzel"
+        );
+        // Unbekannter Ziel-Ordner: Fehler.
+        assert!(bulk_set_note_folders(&conn, &ids, Some("gibts-nicht")).is_err());
+        // Leere Liste: No-op.
+        assert_eq!(bulk_set_note_folders(&conn, &[], Some(&ziel.id)).unwrap(), 0);
+    }
+
+    #[test]
+    fn bulk_copy_duplicates_into_folder_atomically() {
+        let db = test_db();
+        let mut conn = db.0.lock().unwrap();
+        let ziel = crate::folders::create_folder(&conn, "Kopie-Ziel", None).unwrap();
+        let tag = crate::tags::create_tag(&conn, "Psalm").unwrap();
+        let n1 = create_note(
+            &mut conn,
+            NoteCreateInput {
+                title: "Tagged".into(),
+                body_json: doc("Inhalt"),
+                source_kind: None,
+                tags: Some(vec![tag.id.clone()]),
+                folder_id: None,
+            },
+        )
+        .unwrap();
+        let n2 = make_note(&mut conn, "Ungetaggte", "zwei");
+        let ids = vec![n1.id.clone(), n2.id.clone()];
+        let copies = bulk_duplicate_notes(&mut conn, &ids, Some(&ziel.id)).unwrap();
+        assert_eq!(copies.len(), 2);
+        // Neue Identität, sonst 1:1, Ziel-Ordner gesetzt.
+        for (src, copy) in [&n1, &n2].iter().zip(copies.iter()) {
+            assert_ne!(src.id, copy.id);
+            assert_eq!(src.title, copy.title);
+            assert_eq!(src.body_json, copy.body_json);
+            assert_eq!(copy.folder_id.as_deref(), Some(ziel.id.as_str()));
+        }
+        assert_eq!(copies[0].tags.len(), 1);
+        assert_eq!(copies[0].tags[0].name, "Psalm");
+        // Originale unverändert (Wurzel, kein Duplikat-Effekt).
+        assert_eq!(get_note(&conn, &n1.id).unwrap().folder_id, None);
+        // Alles oder nichts: eine unbekannte Notiz → keine Kopien.
+        let ids_bad = vec![n1.id.clone(), "gibts-nicht".into()];
+        assert!(bulk_duplicate_notes(&mut conn, &ids_bad, Some(&ziel.id)).is_err());
+        let in_ziel: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM notes WHERE folder_id = ?1",
+                params![ziel.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(in_ziel, 2, "nach dem Fehler keine neuen Kopien");
+    }
+
+    #[test]
+    fn bulk_delete_removes_all_or_none() {
+        let db = test_db();
+        let mut conn = db.0.lock().unwrap();
+        let n1 = make_note(&mut conn, "n1", "eins");
+        let n2 = make_note(&mut conn, "n2", "zwei");
+        let mut ids = vec![n1.id.clone(), n2.id.clone()];
+        // Eine unbekannte Notiz → nichts gelöscht.
+        ids.push("gibts-nicht".into());
+        assert!(bulk_delete_notes(&conn, &ids).is_err());
+        assert!(get_note(&conn, &n1.id).is_ok());
+        assert!(get_note(&conn, &n2.id).is_ok());
+        // Gültige Liste → beide weg.
+        ids.pop();
+        let changed = bulk_delete_notes(&conn, &ids).unwrap();
+        assert_eq!(changed, 2);
+        assert!(get_note(&conn, &n1.id).is_err());
+        assert!(get_note(&conn, &n2.id).is_err());
+        // Leere Liste: No-op.
+        assert_eq!(bulk_delete_notes(&conn, &[]).unwrap(), 0);
     }
 }

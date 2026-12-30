@@ -43,11 +43,20 @@
   import type { NoteExportFormat } from "../lib/api";
   import ExportFormatDialog from "./ExportFormatDialog.svelte";
 
-  /** Im compact-Layout zeigt der Editor einen Zurück-Button (Task 3.3). */
+  /** Im compact-Layout zeigt der Editor einen Zurück-Button (Task 3.3).
+   *  `showBack` holt denselben Knopf für den Desktop-Vollfenster-Editor
+   *  (redesign-note-explorer, Design D1): der Editor füllt `main`, der
+   *  Zurück-Knopf kehrt in den Explorer zurück (`onBack` →
+   *  `requestCloseCompactEditor`, das den Navigations-Guard führt). */
   let {
     compact = false,
+    showBack = false,
     onBack = undefined,
-  }: { compact?: boolean; onBack?: (() => void) | undefined } = $props();
+  }: {
+    compact?: boolean;
+    showBack?: boolean;
+    onBack?: (() => void) | undefined;
+  } = $props();
 
   const selected = $derived(notes.find((n) => n.id === ui.selectedNoteId) ?? null);
   /** Entwurfsschlüssel: echte Notiz-ID oder "neu" für den Erstentwurf. */
@@ -308,6 +317,21 @@
           </span>
         </div>
       {:else}
+        {#if showBack}
+          <!-- Desktop-Vollfenster (redesign-note-explorer): der Editor füllt
+               `main`; dieser Knopf kehrt per requestCloseCompactEditor in den
+               Explorer zurück. Gleiche Test-ID wie im compact-Header — die
+               beiden Zweige schließen sich gegenseitig aus. -->
+          <button
+            type="button"
+            class="icon-btn"
+            aria-label="Zurück zur Liste"
+            data-testid="editor-back"
+            onclick={() => onBack?.()}
+          >
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
+          </button>
+        {/if}
         <span class="crumb">
           <b>{draft?.title || (ui.isNewNote ? "Neue Notiz" : "Ohne Titel")}</b>
         </span>
@@ -461,7 +485,9 @@
 
 <style>
   .editor-pane {
-    grid-area: editor;
+    /* Hauptgebiet (redesign-note-explorer D1): Explorer und Editor teilen
+       sich das Gebiet — der Editor füllt das Fenster, wenn er offen ist. */
+    grid-area: main;
     display: flex;
     flex-direction: column;
     min-width: 0;

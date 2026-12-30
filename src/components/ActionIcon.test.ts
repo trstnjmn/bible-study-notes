@@ -1,6 +1,6 @@
 /**
  * ActionIcon + zentrale Icon-Map (mobile-polish-einschub 5.1):
- * jedes der acht Symbole rendert als dekoratives SVG (`aria-hidden`,
+ * jedes der zehn Symbole rendert als dekoratives SVG (`aria-hidden`,
  * 24×24-ViewBox, Klasse `ico`), und die globalen `m-swap`-Swap-Regeln
  * liegen in app.css (jsdom wendet keine Styles an — Quelle-Check nach
  * dem etablierten Muster).
@@ -23,10 +23,12 @@ const ICON_NAMES = [
   "check",
   "arrow",
   "copy",
+  "palette",
+  "folder-plus",
 ] as const;
 
 describe("ActionIcon / Icon-Map (mobile-polish-einschub 5.1)", () => {
-  it("die Map führt genau die acht Symbole", () => {
+  it("die Map führt genau die zehn Symbole", () => {
     expect(Object.keys(ACTION_ICONS).sort()).toEqual([...ICON_NAMES].sort());
   });
 

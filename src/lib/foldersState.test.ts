@@ -37,6 +37,7 @@ const TREE = [
     depth: 0,
     noteCount: 2,
     totalCount: 3,
+    color: null,
   },
   {
     id: "f2",
@@ -45,10 +46,12 @@ const TREE = [
     depth: 1,
     noteCount: 1,
     totalCount: 1,
+    color: "#3b82f6",
   },
 ];
 
-/** Standard-Antwort von `folders_list`: Baum + Wurzel-Zähler. */
+/** Standard-Antwort von `folders_list`: Baum + Wurzel-Zähler (Notizen ohne
+ *  Ordner — Badge-Regel „was beim Öffnen sichtbar ist“). */
 const TREE_RESPONSE = { nodes: TREE, rootCount: 5 };
 
 /** Beantwortet jeden bekannten Befehl; unbekannte Befehle werfen laut. */
@@ -79,12 +82,14 @@ function defaultHandlers(
       id: "f-neu",
       name: args.name,
       parentId: args.parentId ?? null,
+      color: null,
     }),
-    folder_rename: (args) => ({ id: args.id, name: args.name, parentId: null }),
+    folder_rename: (args) => ({ id: args.id, name: args.name, parentId: null, color: null }),
     folder_delete: () => ({
       movedNotes: 2,
       subfolderNotes: 1,
       liftedFolders: 1,
+      deletedNotes: 0,
     }),
     notes_set_folder: (args) => ({ id: args.noteId, folderId: args.folderId }),
     notes_duplicate: (args) => ({
@@ -92,6 +97,22 @@ function defaultHandlers(
       title: "Kopie",
       folderId: args.folderId,
     }),
+    folder_set_color: (args) => ({
+      id: args.id,
+      name: "Studium",
+      parentId: null,
+      color: args.color ?? null,
+    }),
+    folders_bulk_delete: () => ({
+      movedNotes: 0,
+      subfolderNotes: 0,
+      liftedFolders: 0,
+      deletedNotes: 0,
+    }),
+    folders_bulk_move: () => undefined,
+    notes_bulk_move: () => 0,
+    notes_bulk_copy: () => [],
+    notes_bulk_delete: () => 0,
     ...overrides,
   });
 }
@@ -168,7 +189,12 @@ describe("Ordner-Mutationen laden den Baum neu", () => {
     defaultHandlers({
       folder_delete: () => {
         calls.push("folder_delete");
-        return { movedNotes: 2, subfolderNotes: 1, liftedFolders: 1 };
+        return {
+          movedNotes: 2,
+          subfolderNotes: 1,
+          liftedFolders: 1,
+          deletedNotes: 0,
+        };
       },
       folders_list: () => {
         calls.push("folders_list");
@@ -184,9 +210,104 @@ describe("Ordner-Mutationen laden den Baum neu", () => {
       movedNotes: 2,
       subfolderNotes: 1,
       liftedFolders: 1,
+      deletedNotes: 0,
     });
-    expect(mocks.invoke).toHaveBeenCalledWith("folder_delete", { id: "f1" });
+    // Standard: „Inhalt behalten“ (deleteContents = false).
+    expect(mocks.invoke).toHaveBeenCalledWith("folder_delete", {
+      id: "f1",
+      deleteContents: false,
+    });
     expect(calls).toEqual(["folder_delete", "folders_list", "notes_list"]);
+  });
+
+  it("deleteFolder mit „Inhalt auch löschen“ reicht deleteContents = true", async () => {
+    defaultHandlers({
+      folder_delete: () => ({
+        movedNotes: 0,
+        subfolderNotes: 3,
+        liftedFolders: 0,
+        deletedNotes: 4,
+      }),
+    });
+    const result = await deleteFolder("f1", true);
+    expect(mocks.invoke).toHaveBeenCalledWith("folder_delete", {
+      id: "f1",
+      deleteContents: true,
+    });
+    expect(result.deletedNotes).toBe(4);
+  });
+});
+
+describe("Farbe und Sammel-Aktionen (redesign-note-explorer)", () => {
+  it("folderSetColor ruft folder_set_color mit ID und Farbe", async () => {
+    defaultHandlers({
+      folder_set_color: (args) => ({
+        id: args.id,
+        name: "Studium",
+        parentId: null,
+        color: args.color,
+      }),
+    });
+    const { setFolderColor } = await import("./state.svelte");
+    const folder = await setFolderColor("f1", "#ff0000");
+    expect(mocks.invoke).toHaveBeenCalledWith("folder_set_color", {
+      id: "f1",
+      color: "#ff0000",
+    });
+    expect(folder.color).toBe("#ff0000");
+  });
+
+  it("foldersBulkDelete ruft folders_bulk_delete mit IDs und Variante", async () => {
+    defaultHandlers({
+      folders_bulk_delete: () => ({
+        movedNotes: 0,
+        subfolderNotes: 5,
+        liftedFolders: 0,
+        deletedNotes: 7,
+      }),
+    });
+    const { bulkDeleteFolders } = await import("./state.svelte");
+    const result = await bulkDeleteFolders(["f1", "f2"], true);
+    expect(mocks.invoke).toHaveBeenCalledWith("folders_bulk_delete", {
+      ids: ["f1", "f2"],
+      deleteContents: true,
+    });
+    expect(result.deletedNotes).toBe(7);
+  });
+
+  it("foldersBulkMove ruft folders_bulk_move mit IDs und Ziel", async () => {
+    defaultHandlers();
+    const { bulkMoveFolders } = await import("./state.svelte");
+    await bulkMoveFolders(["f1"], "f2");
+    expect(mocks.invoke).toHaveBeenCalledWith("folders_bulk_move", {
+      ids: ["f1"],
+      newParentId: "f2",
+    });
+  });
+
+  it("Die Notiz-Bulk-Aktionen rufen die richtigen Befehle auf", async () => {
+    defaultHandlers({
+      notes_bulk_move: () => 3,
+      notes_bulk_copy: () => [{ id: "n-k1" }, { id: "n-k2" }],
+      notes_bulk_delete: () => 2,
+    });
+    const { bulkMoveNotes, bulkCopyNotes, bulkDeleteNotes } = await import(
+      "./state.svelte"
+    );
+    expect(await bulkMoveNotes(["n1", "n2", "n3"], "f2")).toBe(3);
+    expect(mocks.invoke).toHaveBeenCalledWith("notes_bulk_move", {
+      ids: ["n1", "n2", "n3"],
+      folderId: "f2",
+    });
+    expect((await bulkCopyNotes(["n1", "n2"], null)).length).toBe(2);
+    expect(mocks.invoke).toHaveBeenCalledWith("notes_bulk_copy", {
+      ids: ["n1", "n2"],
+      folderId: null,
+    });
+    expect(await bulkDeleteNotes(["n1", "n2"])).toBe(2);
+    expect(mocks.invoke).toHaveBeenCalledWith("notes_bulk_delete", {
+      ids: ["n1", "n2"],
+    });
   });
 });
 

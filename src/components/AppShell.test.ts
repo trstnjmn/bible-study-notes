@@ -6,7 +6,7 @@ import AppShell from "./AppShell.svelte";
 import appShellSrc from "./AppShell.svelte?raw";
 import bottomNavSrc from "./BottomNav.svelte?raw";
 import noteEditorSrc from "./NoteEditorPane.svelte?raw";
-import noteListSrc from "./NoteListPane.svelte?raw";
+import explorerSrc from "./ExplorerPane.svelte?raw";
 import sidebarNavSrc from "./SidebarNav.svelte?raw";
 import tabStripSrc from "./TabStrip.svelte?raw";
 import { platformKind } from "../lib/api";
@@ -17,42 +17,27 @@ import {
   clearTagsState,
   closeCompactEditor,
   drafts,
-  initNotesCollapsed,
   notes,
   refreshNotes,
   refreshTags,
-  resetNotesCollapsed,
   selectNote,
   setActiveArea,
   setSearchQuery,
   tagsState,
-  toggleNotesCollapsed,
   ui,
-  unloadNotesCollapsed,
 } from "../lib/state.svelte";
+import { resetExplorer } from "../lib/explorer.svelte";
 import {
   initSettings,
   resetSettings,
   setBool,
   setSetting,
-  settings,
-  SIDEBAR_WIDTH_MIN,
-  SIDEBAR_WIDTH_MAX,
 } from "../lib/settings.svelte";
 import { closeReader, openReference, reading } from "../lib/reading.svelte";
 import { appStatus, resetAppStatus } from "../lib/status.svelte";
-import {
-  initPanes,
-  listWidthPx,
-  resetPanes,
-  unloadPanes,
-  LIST_WIDTH_DEFAULT,
-  LIST_WIDTH_MIN,
-  LIST_WIDTH_MAX,
-} from "../lib/panes.svelte";
 
-// Plattform-Befehl mocken, damit die Mobil-Navigations-Tests „android“
-// deterministisch setzen können (Muster: NoteListPane.test.ts); alle
+// Plattform-Befehl mocken, damit die Mobil-Navigations-Tests „android"
+// deterministisch setzen können (Muster: ExplorerPane.test.ts); alle
 // übrigen api-Funktionen bleiben Original.
 vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
@@ -136,10 +121,10 @@ beforeEach(async () => {
   resetSettings();
   localStorage.clear();
   await initSettings();
-  // Panenbreiten frisch (Default), Storage ist gerade geleert.
-  resetPanes();
-  // Notizspalten-Einklappung frisch (Default); Storage ist gerade geleert.
-  resetNotesCollapsed();
+  // Explorer-Zustand frisch (Views-Modus + Auswahl); Storage ist gerade
+  // geleert.
+  resetExplorer();
+  ui.activeFolderId = null;
   // Lesefläche geschlossen zurücksetzen (modulglobaler Zustand).
   closeReader();
   reading.reference = null;
@@ -171,25 +156,26 @@ describe("AppShell Layouts (Tasks 3.1–3.3)", () => {
     expect(screen.queryByTestId("note-editor")).toBeNull();
   });
 
-  it("zeigt bei 768px medium: obere Leiste, zwei Pane", () => {
+  it("zeigt bei 768px medium: obere Leiste, Explorer füllt die Fläche", () => {
     setViewport(768);
     render(AppShell);
     const shell = document.querySelector(".app-shell")!;
     expect(shell.getAttribute("data-layout")).toBe("medium");
     expect(screen.getByTestId("tab-nav")).toBeTruthy();
     expect(screen.queryByTestId("bottom-nav")).toBeNull();
+    // Explorer statt Liste + Editor (redesign-note-explorer D1).
     expect(screen.getByTestId("note-list")).toBeTruthy();
-    expect(screen.getByTestId("note-editor")).toBeTruthy();
+    expect(screen.queryByTestId("note-editor")).toBeNull();
   });
 
-  it("zeigt bei 1440px expanded: Sidebar, drei Pane", () => {
+  it("zeigt bei 1440px expanded: Sidebar, Explorer füllt die Fläche", () => {
     setViewport(1440);
     render(AppShell);
     const shell = document.querySelector(".app-shell")!;
     expect(shell.getAttribute("data-layout")).toBe("expanded");
     expect(screen.getByTestId("sidebar-nav")).toBeTruthy();
     expect(screen.getByTestId("note-list")).toBeTruthy();
-    expect(screen.getByTestId("note-editor")).toBeTruthy();
+    expect(screen.queryByTestId("note-editor")).toBeNull();
   });
 
   it("klappt die linke Navigation ein und wieder aus", async () => {
@@ -274,12 +260,17 @@ describe("AppShell Layouts (Tasks 3.1–3.3)", () => {
     expect(screen.getByTestId("editor-body").textContent).toContain("Ps 1");
     await fireEvent.click(screen.getByTestId("editor-save"));
 
-    // save() ist async: auf das Erscheinen in der Liste warten. Die Brocken-
+    // save() ist async: auf das Anlegen warten. Die Brocken-
     // krume (`<b>` im Editor-Header) zeigen denselben Titel deshalb nicht per
     // Textabfrage, sondern die Listenkarte anhand der frisch vergebenen ID.
     await vi.waitFor(() => {
       expect(ui.isNewNote).toBe(false);
       expect(ui.selectedNoteId).toBeTruthy();
+    });
+    // Der Vollfenster-Editor bleibt offen; per Zurück-Knopf in den Explorer,
+    // dort steht die neue Notiz jetzt in der Liste.
+    await fireEvent.click(screen.getByTestId("editor-back"));
+    await vi.waitFor(() => {
       expect(screen.getByTestId(`note-card-${ui.selectedNoteId}`)).toBeTruthy();
     });
     const id = ui.selectedNoteId;
@@ -415,36 +406,31 @@ describe("Mobile Navigation (mobile-layout Task 2.1, Issues #27/#28)", () => {
   it("setzt die Mobil-Gitter-CSS die Leiste unten an (beide Ausrichtungen)", () => {
     // jsdom kann keine Platzierung prüfen; die Deklarationsblöcke werden
     // Quelle-nah geprüft (Muster der CSS-Tests oben in diesem File).
-    // Notizen: eine inhaltliche Spalte (Liste ODER Editor, s. data-compact-
-    // view) über der Leiste — keine Pane-Spalten auf Mobil (D3).
+    // Alle Bereiche (Notizen, Bibel, Import, Einstellungen): eine
+    // inhaltliche Spalte über der Leiste — keine Pane-Spalten auf Mobil
+    // (D2/D3). Explorer und Editor teilen sich das Gebiet „main"
+    // (redesign-note-explorer D1), deshalb genügt eine Regel für alle.
     expectDeclarations(
       appShellSrc,
-      '.mobile.layout-medium[data-area="notizen"]',
-      ["grid-template-columns: 1fr", "grid-template-rows: 1fr auto", '"list"', '"nav"'],
+      ".mobile.layout-medium,",
+      [
+        "grid-template-columns: 1fr",
+        "grid-template-rows: 1fr auto",
+        '"main"',
+        '"nav"',
+      ],
+    );
+    // Leseflächen-Seitenleiste: inhaltliche Spalte + Leseflächen-Spalte,
+    // Leiste bleibt unten (die Fläche gibt es nur in den Notizen).
+    expectDeclarations(
+      appShellSrc,
+      '.mobile.layout-medium.reader-right[data-area="notizen"]',
+      ['"main reader"', '"nav nav"'],
     );
     expectDeclarations(
       appShellSrc,
-      '.mobile.layout-expanded[data-area="notizen"]',
-      ["grid-template-columns: 1fr", "grid-template-rows: 1fr auto", '"list"', '"nav"'],
-    );
-    // Ausgewählte Notiz: Editor-Gebiet statt Listen-Gebiet (D3).
-    expectDeclarations(
-      appShellSrc,
-      '.mobile.layout-medium[data-area="notizen"][data-compact-view="editor"]',
-      ['"editor"'],
-    );
-    // Bereiche ohne Notiz-Pane: vollbreit über der Leiste.
-    expectDeclarations(
-      appShellSrc,
-      '.mobile.layout-medium[data-area]:not([data-area="notizen"])',
-      ['"main"', '"nav"'],
-    );
-    // Leseflächen-Seitenleiste: Pane-Spalte folgt data-compact-view,
-    // Leiste bleibt unten.
-    expectDeclarations(
-      appShellSrc,
-      '.mobile.layout-medium.reader-right[data-area="notizen"][data-compact-view="editor"]',
-      ['"editor reader"', '"nav nav"'],
+      '.mobile.layout-medium.reader-left[data-area="notizen"]',
+      ['"reader main"', '"nav nav"'],
     );
   });
 
@@ -475,114 +461,6 @@ describe("Mobile Navigation (mobile-layout Task 2.1, Issues #27/#28)", () => {
       expect(document.querySelector('[data-testid="note-editor"]')).toBeNull();
     });
     expect(shell().getAttribute("data-compact-view")).toBe("list");
-  });
-});
-
-describe("Desktop-Toggle für die Notizspalte (mobile-layout 4.1, D4)", () => {
-  it("klappt die Spalte im Header-Toggle ein und zeigt die Rail", async () => {
-    setViewport(1440); // expanded (Desktop)
-    render(AppShell);
-    const shell = () => document.querySelector(".app-shell")!;
-    // Ausgang: Liste sichtbar, Toggle im Header, keine Rail, Trenner da.
-    await vi.waitFor(() =>
-      expect(document.querySelector('[data-testid="note-list"]')).not.toBeNull(),
-    );
-    expect(document.querySelector('[data-testid="collapse-notes"]')).not.toBeNull();
-    expect(document.querySelector('[data-testid="notes-rail-open"]')).toBeNull();
-    expect(document.querySelector('[data-testid="pane-divider-list"]')).not.toBeNull();
-    // Einklappen: Liste fort, Rail da, Klasse gesetzt, Editor bleibt,
-    // Listen-Trenner entfällt.
-    await fireEvent.click(screen.getByTestId("collapse-notes"));
-    await vi.waitFor(() => {
-      expect(document.querySelector('[data-testid="note-list"]')).toBeNull();
-      expect(document.querySelector('[data-testid="notes-rail-open"]')).not.toBeNull();
-    });
-    expect(shell().classList.contains("notes-collapsed")).toBe(true);
-    expect(document.querySelector('[data-testid="note-editor"]')).not.toBeNull();
-    expect(document.querySelector('[data-testid="pane-divider-list"]')).toBeNull();
-  });
-
-  it("öffnet die Spalte über die Rail wieder", async () => {
-    setViewport(1440);
-    render(AppShell);
-    await vi.waitFor(() =>
-      expect(document.querySelector('[data-testid="note-list"]')).not.toBeNull(),
-    );
-    await fireEvent.click(screen.getByTestId("collapse-notes"));
-    await vi.waitFor(() =>
-      expect(document.querySelector('[data-testid="notes-rail-open"]')).not.toBeNull(),
-    );
-    // Wieder-Öffnen über die Rail.
-    await fireEvent.click(screen.getByTestId("notes-rail-open"));
-    await vi.waitFor(() => {
-      expect(document.querySelector('[data-testid="note-list"]')).not.toBeNull();
-      expect(document.querySelector('[data-testid="notes-rail-open"]')).toBeNull();
-    });
-    expect(
-      document.querySelector(".app-shell")!.classList.contains("notes-collapsed"),
-    ).toBe(false);
-  });
-
-  it("speichert den Zustand und überlebt den Neustart (localStorage)", () => {
-    resetNotesCollapsed();
-    initNotesCollapsed();
-    expect(ui.notesCollapsed).toBe(false);
-    toggleNotesCollapsed(); // → true
-    expect(ui.notesCollapsed).toBe(true);
-    expect(localStorage.getItem("bnotes.notes.collapsed.v1")).toBe("1");
-    // Neustart: In-Memory-Zustand verwerfen, Storage bleibt.
-    unloadNotesCollapsed();
-    initNotesCollapsed();
-    expect(ui.notesCollapsed).toBe(true);
-  });
-
-  it("liest den gespeicherten Zustand beim Start", async () => {
-    // Als aus einer früheren Session: Storage gesetzt, In-Memory zurück.
-    localStorage.setItem("bnotes.notes.collapsed.v1", "1");
-    unloadNotesCollapsed();
-    setViewport(1440);
-    render(AppShell); // onMount → initNotesCollapsed liest „1" → eingeklappt
-    await vi.waitFor(() =>
-      expect(document.querySelector('[data-testid="notes-rail-open"]')).not.toBeNull(),
-    );
-    expect(document.querySelector('[data-testid="note-list"]')).toBeNull();
-  });
-
-  it("zeigt den Toggle nur im expanded; in medium/compact unsichtbar", async () => {
-    // medium (800px): kein Toggle.
-    setViewport(800);
-    render(AppShell);
-    await vi.waitFor(() =>
-      expect(document.querySelector('[data-testid="note-list"]')).not.toBeNull(),
-    );
-    expect(document.querySelector('[data-testid="collapse-notes"]')).toBeNull();
-    cleanup();
-    // compact (390px): kein Toggle.
-    setViewport(390);
-    render(AppShell);
-    await vi.waitFor(() =>
-      expect(document.querySelector('[data-testid="note-list"]')).not.toBeNull(),
-    );
-    expect(document.querySelector('[data-testid="collapse-notes"]')).toBeNull();
-    cleanup();
-    // expanded (1440px): Toggle sichtbar.
-    setViewport(1440);
-    render(AppShell);
-    await vi.waitFor(() =>
-      expect(document.querySelector('[data-testid="collapse-notes"]')).not.toBeNull(),
-    );
-  });
-
-  it("ignoriert den gespeicherten Einklapp-Zustand in medium", async () => {
-    ui.notesCollapsed = true; // persistiert, aber medium blendet ihn aus
-    setViewport(800);
-    render(AppShell);
-    await vi.waitFor(() =>
-      expect(document.querySelector('[data-testid="note-list"]')).not.toBeNull(),
-    );
-    // Zwei Pane wie gewohnt, keine Rail.
-    expect(document.querySelector('[data-testid="note-editor"]')).not.toBeNull();
-    expect(document.querySelector('[data-testid="notes-rail-open"]')).toBeNull();
   });
 });
 
@@ -676,21 +554,21 @@ describe("Touch- und Typografie-Regeln (Task 3.4)", () => {
     // der CSS-Quelle geprüft — deterministisch und ohne Layout-Engine.
     // Desktop: einheitlich kompakte Skala (28–30 px, Radio-Button-Größe);
     // die Hauptnavigation behält ihre 44 px (Wunsch: Größe unverändert).
-    expectDeclarations(noteListSrc, ".icon-btn", ["width: 30px", "height: 30px"]);
-    expectDeclarations(noteListSrc, ".cat-trigger", ["width: 100%", "height: 44px"]);
+    expectDeclarations(explorerSrc, ".icon-btn", ["width: 30px", "height: 30px"]);
+    expectDeclarations(explorerSrc, ".cat-trigger", ["width: 100%", "height: 44px"]);
     // Issue #12: Verwaltungs-Button neben dem Filter-Dropdown auf die
     // gleiche Höhe (44 px) gebracht — beide Buttons gleich hoch.
-    expectDeclarations(noteListSrc, ".tag-manage", [
+    expectDeclarations(explorerSrc, ".tag-manage", [
       "width: 44px",
       "height: 44px",
     ]);
-    expectDeclarations(noteListSrc, ".cat-option", ["height: 44px"]);
+    expectDeclarations(explorerSrc, ".cat-option", ["height: 44px"]);
     // Task 5.1: Hover-Zustand der Notizkarten im Button-Stil (hell + dunkel).
-    expectDeclarations(noteListSrc, ".note-card:hover", [
+    expectDeclarations(explorerSrc, ".note-card:hover", [
       "background: var(--panel-3)",
       "border-color: var(--line)",
     ]);
-    expectDeclarations(noteListSrc, ".note-card.active:hover", [
+    expectDeclarations(explorerSrc, ".note-card.active:hover", [
       "background: var(--accent-soft)",
       "border-color: var(--line-strong)",
     ]);
@@ -698,13 +576,13 @@ describe("Touch- und Typografie-Regeln (Task 3.4)", () => {
     expectDeclarations(noteEditorSrc, ".btn-save", ["height: 28px"]);
     expectDeclarations(sidebarNavSrc, ".nav-item", ["height: 44px"]);
     // Compact/medium: Touch-Ziele ≥ 44×44 px (Task 3.4).
-    expectDeclarations(noteListSrc, ".search-box", ["height: 44px"]);
+    expectDeclarations(explorerSrc, ".search-box", ["height: 44px"]);
     expectDeclarations(bottomNavSrc, ".nav-item", ["min-width: 44px", "min-height: 44px"]);
     // Untere Leiste zeigt nur Icons (Nutzer-Feedback Dez 2026); die
     // Beschriftung bleibt als aria-label/title erhalten.
     expectDeclarations(bottomNavSrc, ".nav-label", ["display: none"]);
     expectDeclarations(tabStripSrc, ".nav-item", ["min-width: 44px"]);
-    expectMediaDeclarations(noteListSrc, ".icon-btn", ["width: 44px", "height: 44px"]);
+    expectMediaDeclarations(explorerSrc, ".icon-btn", ["width: 44px", "height: 44px"]);
     expectMediaDeclarations(noteEditorSrc, ".icon-btn", ["width: 44px", "height: 44px"]);
     expectMediaDeclarations(noteEditorSrc, ".btn-save", ["height: 44px"]);
     // Typografie (Task 3.4): Basistext ≥ 16px, saubere Umbruchregeln,
@@ -741,15 +619,17 @@ describe("Löschen mit Bestätigung (Task 6.2)", () => {
     expect(screen.getByTestId("delete-dialog")).toBeTruthy();
     expect(screen.getByTestId("delete-dialog-sub").textContent).toContain("Löschkandidat");
     expect(notes.length).toBe(1);
-    expect(screen.getByTestId(`note-card-${id}`)).toBeTruthy();
+    expect(screen.getByTestId("note-editor")).toBeTruthy();
 
-    // Abbrechen: Dialog zu, Notiz bleibt.
+    // Abbrechen: Dialog zu, Notiz bleibt, Editor bleibt offen.
     await fireEvent.click(screen.getByTestId("delete-cancel"));
     expect(screen.queryByTestId("delete-dialog")).toBeNull();
     expect(ui.deleteConfirmId).toBeNull();
     expect(notes.length).toBe(1);
+    expect(screen.getByTestId("note-editor")).toBeTruthy();
 
-    // Erneut öffnen und bestätigen: Notiz verschwindet, Editor wird leer.
+    // Erneut öffnen und bestätigen: Notiz verschwindet. Der Vollfenster-
+    // Editor schließt sich mit der Notiz und der Explorer zeigt die Liste.
     await fireEvent.click(screen.getByTestId("editor-delete"));
     await fireEvent.click(screen.getByTestId("delete-confirm"));
     await vi.waitFor(() => {
@@ -758,7 +638,8 @@ describe("Löschen mit Bestätigung (Task 6.2)", () => {
     expect(screen.queryByTestId("delete-dialog")).toBeNull();
     expect(ui.selectedNoteId).toBeNull();
     expect(drafts[id]).toBeUndefined();
-    expect(screen.getByTestId("editor-empty")).toBeTruthy();
+    expect(screen.queryByTestId("note-editor")).toBeNull();
+    expect(screen.getByTestId("note-list")).toBeTruthy();
   });
 
   it("der Lösch-Klick in der Liste öffnet denselben Dialog", async () => {
@@ -781,7 +662,6 @@ describe("Navigations-Guard (Task 6.3)", () => {
 
   it("fragt bei ungespeicherten Änderungen; Abbrechen bleibt stehen", async () => {
     const a = await seedNote("Notiz A", "Inhalt A");
-    const b = await seedNote("Notiz B", "Inhalt B");
     setViewport(1440);
     render(AppShell);
     await fireEvent.click(screen.getByTestId(`note-card-${a}`));
@@ -792,19 +672,20 @@ describe("Navigations-Guard (Task 6.3)", () => {
     title.value = "Notiz A — geändert";
     await fireEvent.input(title);
 
-    // Wechsel zu B löst den Guard aus — Auswahl bleibt auf A.
-    await fireEvent.click(screen.getByTestId(`note-card-${b}`));
+    // Der Zurück-Knopf löst den Guard aus — Auswahl bleibt auf A und der
+    // Vollfenster-Editor bleibt offen.
+    await fireEvent.click(screen.getByTestId("editor-back"));
     expect(screen.getByTestId("save-guard")).toBeTruthy();
     expect(ui.selectedNoteId).toBe(a);
     await fireEvent.click(screen.getByTestId("guard-cancel"));
     expect(screen.queryByTestId("save-guard")).toBeNull();
     expect(ui.selectedNoteId).toBe(a);
     expect(drafts[a].dirty).toBe(true);
+    expect(screen.getByTestId("note-editor")).toBeTruthy();
   });
 
-  it("Verwerfen wechselt ohne zu speichern", async () => {
+  it("Verwerfen schließt den Editor ohne zu speichern", async () => {
     const a = await seedNote("Notiz A", "Inhalt A");
-    const b = await seedNote("Notiz B", "Inhalt B");
     setViewport(1440);
     render(AppShell);
     await fireEvent.click(screen.getByTestId(`note-card-${a}`));
@@ -815,18 +696,20 @@ describe("Navigations-Guard (Task 6.3)", () => {
     title.value = "Notiz A — verworfen";
     await fireEvent.input(title);
 
-    await fireEvent.click(screen.getByTestId(`note-card-${b}`));
+    await fireEvent.click(screen.getByTestId("editor-back"));
     await fireEvent.click(screen.getByTestId("guard-discard"));
-    expect(ui.selectedNoteId).toBe(b);
+    // Guard angewendet: Editor zu, Explorer zeigt die Liste.
+    expect(screen.queryByTestId("save-guard")).toBeNull();
+    expect(screen.queryByTestId("note-editor")).toBeNull();
+    expect(screen.getByTestId("note-list")).toBeTruthy();
     // Backend unverändert, Entwurf bleibt ungespeichert in memory.
     const full = await backend.getNote(a);
     expect(full.title).toBe("Notiz A");
     expect(drafts[a].dirty).toBe(true);
   });
 
-  it("Speichern sichert und wechselt erst danach", async () => {
+  it("Speichern sichert und schließt erst danach", async () => {
     const a = await seedNote("Notiz A", "Inhalt A");
-    const b = await seedNote("Notiz B", "Inhalt B");
     setViewport(1440);
     render(AppShell);
     await fireEvent.click(screen.getByTestId(`note-card-${a}`));
@@ -837,15 +720,20 @@ describe("Navigations-Guard (Task 6.3)", () => {
     title.value = "Notiz A — gesichert";
     await fireEvent.input(title);
 
-    await fireEvent.click(screen.getByTestId(`note-card-${b}`));
+    await fireEvent.click(screen.getByTestId("editor-back"));
+    expect(screen.getByTestId("save-guard")).toBeTruthy();
     await fireEvent.click(screen.getByTestId("guard-save"));
+    // `dirty=false` fällt früher als das Schließen (refreshNotes läuft
+    // dazwischen) — auf das Verschwinden des Guards warten.
     await vi.waitFor(() => {
-      expect(ui.selectedNoteId).toBe(b);
+      expect(screen.queryByTestId("save-guard")).toBeNull();
     });
     const full = await backend.getNote(a);
     expect(full.title).toBe("Notiz A — gesichert");
     expect(drafts[a].dirty).toBe(false);
-    expect(screen.queryByTestId("save-guard")).toBeNull();
+    // Gespeichert und zurück im Explorer.
+    expect(screen.queryByTestId("note-editor")).toBeNull();
+    expect(screen.getByTestId("note-list")).toBeTruthy();
   });
 
   it("schützt den Zurück-Button im Einzelpane und speichert vorher", async () => {
@@ -872,7 +760,7 @@ describe("Navigations-Guard (Task 6.3)", () => {
     expect(full.title).toBe("Einzelpane — geändert");
   });
 
-  it("ohne Änderungen wird sofort navigiert (kein Dialog)", async () => {
+  it("ohne Änderungen kehrt der Zurück-Knopf sofort in den Explorer zurück", async () => {
     const a = await seedNote("Notiz A", "Inhalt A");
     const b = await seedNote("Notiz B", "Inhalt B");
     setViewport(1440);
@@ -881,6 +769,10 @@ describe("Navigations-Guard (Task 6.3)", () => {
     await vi.waitFor(() => {
       expect(screen.getByTestId("editor-body").textContent).toContain("Inhalt A");
     });
+    await fireEvent.click(screen.getByTestId("editor-back"));
+    expect(screen.queryByTestId("save-guard")).toBeNull();
+    expect(screen.getByTestId("note-list")).toBeTruthy();
+    // Von dort der nächste Wechsel — auch ohne Guard.
     await fireEvent.click(screen.getByTestId(`note-card-${b}`));
     expect(screen.queryByTestId("save-guard")).toBeNull();
     expect(ui.selectedNoteId).toBe(b);
@@ -1048,6 +940,11 @@ describe("Tags (address-user-feedback Tasks 2.1–2.3)", () => {
       expect(
         screen.getByTestId(`editor-tag-${tagId}`).getAttribute("aria-pressed"),
       ).toBe("true");
+    });
+    // Die Kategorie spiegelt sich auf der Karte, sobald der Explorer
+    // sichtbar ist — der Editor füllt das Fenster (Redesign-Task 4).
+    await fireEvent.click(screen.getByTestId("editor-back"));
+    await vi.waitFor(() => {
       expect(screen.getByTestId(`note-tags-${noteId}`).textContent).toContain("Studium");
     });
     const full = await backend.getNote(noteId);
@@ -1247,85 +1144,12 @@ describe("Nav-Knopf im aktiven Bereich: eine Ebene höher (Nutzer-Feedback Dez 2
   });
 });
 
-describe("Resize-Trenner und Vollbreiten-Editor (Tasks 8.1/8.2, Issue #10)", () => {
-  const SHELL_SELECTOR = ".app-shell";
-
-  function shellEl(): HTMLElement {
-    return document.querySelector(SHELL_SELECTOR) as HTMLElement;
-  }
-
-  function listVar(): string {
-    return shellEl().style.getPropertyValue("--list-w");
-  }
-
+describe("Desktop-Gitter und Vollbreiten-Editor (redesign-note-explorer D1)", () => {
   beforeEach(() => {
     setViewport(1440);
   });
 
-  it("zeigt im Desktop-Layout beide Trenner, in Bibel keinen (8.1)", async () => {
-    render(AppShell);
-    expect(screen.getByTestId("pane-divider-list")).toBeTruthy();
-    // Ohne offene Lesefläche gibt es keinen rechten Trenner.
-    expect(screen.queryByTestId("pane-divider-reader")).toBeNull();
-    await fireEvent.click(screen.getByLabelText("Bibel"));
-    expect(ui.activeArea).toBe("bibel");
-    expect(screen.queryByTestId("pane-divider-list")).toBeNull();
-  });
-
-  it("zieht die Listenbreite am Trenner und begrenzt sie (8.1)", async () => {
-    render(AppShell);
-    // Default-Breite steht als CSS-Variable im Gitter.
-    expect(listVar()).toBe(`${LIST_WIDTH_DEFAULT}px`);
-    const divider = screen.getByTestId("pane-divider-list");
-    const x0 = 568; // grieffläche ≙ rechte Kante der Liste (Nav 236 + 332)
-    await fireEvent.pointerDown(divider, { button: 0, pointerId: 1, clientX: x0 });
-    await fireEvent.pointerMove(divider, { pointerId: 1, clientX: x0 + 60 });
-    expect(listWidthPx()).toBe(LIST_WIDTH_DEFAULT + 60);
-    expect(listVar()).toBe(`${LIST_WIDTH_DEFAULT + 60}px`);
-    await fireEvent.pointerUp(divider, { pointerId: 1, clientX: x0 + 60 });
-    // Sofort persistiert (Storage, wie bei der Sidebar-Einklappung).
-    expect(localStorage.getItem("bnotes.panes.listWidth.v1")).toBe(
-      String(LIST_WIDTH_DEFAULT + 60),
-    );
-  });
-
-  it("hält die Listenbreite an Min- und Max-Grenzen (8.1)", async () => {
-    render(AppShell);
-    const divider = screen.getByTestId("pane-divider-list");
-    const x0 = 568;
-    await fireEvent.pointerDown(divider, { button: 0, pointerId: 1, clientX: x0 });
-    // Weit nach links → untere Grenze.
-    await fireEvent.pointerMove(divider, { pointerId: 1, clientX: x0 - 500 });
-    expect(listWidthPx()).toBe(LIST_WIDTH_MIN);
-    // Weit nach rechts → obere Grenze.
-    await fireEvent.pointerMove(divider, { pointerId: 1, clientX: x0 + 900 });
-    expect(listWidthPx()).toBe(LIST_WIDTH_MAX);
-    await fireEvent.pointerUp(divider, { pointerId: 1, clientX: x0 + 900 });
-  });
-
-  it("ändert die Listenbreite per Pfeiltaste (8.1)", async () => {
-    render(AppShell);
-    const divider = screen.getByTestId("pane-divider-list");
-    await fireEvent.keyDown(divider, { key: "ArrowRight" });
-    expect(listWidthPx()).toBe(LIST_WIDTH_DEFAULT + 16);
-    await fireEvent.keyDown(divider, { key: "ArrowLeft" });
-    expect(listWidthPx()).toBe(LIST_WIDTH_DEFAULT);
-  });
-
-  it("übergibt die gezogene Breite in den nächsten Lauf (8.1)", async () => {
-    render(AppShell);
-    const divider = screen.getByTestId("pane-divider-list");
-    await fireEvent.pointerDown(divider, { button: 0, pointerId: 1, clientX: 568 });
-    await fireEvent.pointerMove(divider, { pointerId: 1, clientX: 668 });
-    await fireEvent.pointerUp(divider, { pointerId: 1, clientX: 668 });
-    expect(listWidthPx()).toBe(432);
-    // „Neustart“ simulieren: In-Memory verwerfen, Storage bleibt.
-    unloadPanes();
-    initPanes();
-    expect(listWidthPx()).toBe(432);
-  });
-
-  it("zieht die Lese-Seitenleiste am rechten Trenner und persistiert (8.1)", async () => {
+  it("setzt --reader-w aus der Leseflächen-Einstellung (Seitenleiste)", async () => {
     render(AppShell);
     openReference(
       { book: 19, chapter: 37, from: 10, to: 10 },
@@ -1333,54 +1157,27 @@ describe("Resize-Trenner und Vollbreiten-Editor (Tasks 8.1/8.2, Issue #10)", () 
     );
     // Bei 1440 px steht die Lesefläche als Seitenleiste rechts.
     await screen.findByTestId("reader-surface");
-    expect(screen.getByTestId("pane-divider-reader")).toBeTruthy();
-    // Default der Einstellung: 312 px.
-    expect(settings.readerSidebarWidth).toBe(312);
-    const divider = screen.getByTestId("pane-divider-reader");
-    const x0 = 1100;
-    await fireEvent.pointerDown(divider, { button: 0, pointerId: 1, clientX: x0 });
-    // Rechts liegt die Lesefläche: 50 px nach links → 50 px breiter.
-    await fireEvent.pointerMove(divider, { pointerId: 1, clientX: x0 - 50 });
-    expect(settings.readerSidebarWidth).toBe(362);
-    await fireEvent.pointerUp(divider, { pointerId: 1, clientX: x0 - 50 });
-    // Beim Loslassen persistiert (Endwert bleibt erhalten).
-    expect(settings.readerSidebarWidth).toBe(362);
+    const shell = document.querySelector(".app-shell") as HTMLElement;
+    // Einstellung: Default 312 px; bei 1440 px liegt die Viewport-Kappe
+    // (35 %) bei 504 px, der Einstellungswert geht also durch.
+    expect(shell.style.getPropertyValue("--reader-w")).toBe("312px");
   });
 
-  it("begrenzt die Seitenleistenbreite auf 240–480 px (8.1)", async () => {
-    render(AppShell);
-    openReference(
-      { book: 19, chapter: 37, from: 10, to: 10 },
-      { source: "note" },
-    );
-    await screen.findByTestId("reader-surface");
-    const divider = screen.getByTestId("pane-divider-reader");
-    const x0 = 1100;
-    await fireEvent.pointerDown(divider, { button: 0, pointerId: 1, clientX: x0 });
-    // Weit nach rechts → schmaler → Untergrenze.
-    await fireEvent.pointerMove(divider, { pointerId: 1, clientX: x0 + 600 });
-    expect(settings.readerSidebarWidth).toBe(SIDEBAR_WIDTH_MIN);
-    // Weit nach links → breiter → Obergrenze.
-    await fireEvent.pointerMove(divider, { pointerId: 1, clientX: x0 - 900 });
-    expect(settings.readerSidebarWidth).toBe(SIDEBAR_WIDTH_MAX);
-    await fireEvent.pointerUp(divider, { pointerId: 1, clientX: x0 - 900 });
-  });
-
-  it("setzt das Desktop-Gitter auf variable Breiten mit 1fr-Editor (8.1/8.2)", () => {
-    // Liste + Trennerspalte + restlicher Editor.
+  it("setzt das Desktop-Gitter auf Navigations- + Haupt-Gebiet (D1)", () => {
+    // Explorer füllt das Haupt-Gebiet; der Editor übernimmt dasselbe
+    // Gebiet — keine Pane-Spalten, keine Trennerspalten mehr.
     expectDeclarations(appShellSrc, ".layout-expanded", [
-      "var(--nav-w) var(--list-w) 8px 1fr",
-      '"nav list div editor"',
+      "var(--nav-w) 1fr",
+      '"nav main"',
     ]);
-    // Mit geöffneter Lesefläche: zweite Trennerspalte + Seitenleiste.
+    // Mit geöffneter Lesefläche: Seitenleisten-Spalte rechts oder links.
     expectDeclarations(appShellSrc, ".layout-expanded.reader-right", [
-      "var(--list-w)",
-      "var(--reader-w)",
-      '"nav list div editor div2 reader"',
+      "var(--nav-w) 1fr var(--reader-w)",
+      '"nav main reader"',
     ]);
     expectDeclarations(appShellSrc, ".layout-expanded.reader-left", [
-      "var(--reader-w)",
-      '"reader div2 nav list div editor"',
+      "var(--reader-w) var(--nav-w) 1fr",
+      '"reader nav main"',
     ]);
   });
 

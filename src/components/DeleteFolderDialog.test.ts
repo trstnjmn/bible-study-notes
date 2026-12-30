@@ -1,169 +1,160 @@
 /**
- * Ordner-Lösch-Warnung (add-note-folders Task 6.1): Der Dialog nennt die
- * Anzahl der Notizen im Ordner selbst UND die in seinen Unterordnern und
- * verlangt ausdrückliche Bestätigung. Danach rutschen die direkten Notizen
- * zu „Alle Notizen“, Unterordner eine Ebene hoch; Abbrechen/Escape lassen
- * alles unverändert. Alles gegen das In-Memory-Backend.
+ * Ordner-Lösch-Bestätigung (add-note-folders 6.2, Multi-Delete in
+ * redesign-note-explorer 5.2): Der Dialog bestätigt erst, was dann passiert
+ * — „Inhalt behalten" (Notizen rutschen an die Wurzel) oder „Inhalt auch
+ * löschen" (rekursiv, endgültig). Neu: mehrere Ordner auf einmal, mit
+ * aggregierten Zahlen über den kompletten Auswahl-Unterbau.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import DeleteFolderDialog from "./DeleteFolderDialog.svelte";
 import {
   backend,
-  foldersState,
+  ui,
   notes,
+  requestDeleteFolder,
+  foldersState,
   refreshFolders,
   refreshNotes,
-  requestDeleteFolder,
-  ui,
 } from "../lib/state.svelte";
 
-/** Fixtur: „Familie“ mit 5 Notizen, Unterordner „Briefe“ mit 3 Notizen. */
-async function seedFolder(): Promise<{ parentId: string; childId: string }> {
-  const parent = await backend.folders.create("Familie");
-  const child = await backend.folders.create("Briefe", parent.id);
-  for (let i = 0; i < 5; i++) {
-    const n = await backend.createNote({ title: `F${i}`, bodyText: "f" });
-    await backend.setNoteFolder(n.id, parent.id);
+/** „Familie" mit zwei Direkt-Notizen und „Briefe" mit drei — die Unterebene
+ *  für den Warntext. Liefert die ID von „Familie". */
+async function familyFixture(): Promise<{ famId: string }> {
+  const fam = await backend.folders.create("Familie");
+  await backend.folders.create("Briefe", fam.id);
+  await refreshFolders();
+  const briefe = foldersState.list.find((f) => f.name === "Briefe")!;
+  for (let i = 0; i < 2; i++) {
+    const n = await backend.createNote({ title: `Familie ${i}`, bodyText: "f" });
+    await backend.setNoteFolder(n.id, fam.id);
   }
   for (let i = 0; i < 3; i++) {
-    const n = await backend.createNote({ title: `B${i}`, bodyText: "b" });
-    await backend.setNoteFolder(n.id, child.id);
+    const n = await backend.createNote({ title: `Brief ${i}`, bodyText: "b" });
+    await backend.setNoteFolder(n.id, briefe.id);
   }
-  return { parentId: parent.id, childId: child.id };
-}
-
-/** Baum + Liste laden, Löschung anfordern und den Dialog rendern. */
-async function openDialog(folderId: string): Promise<void> {
+  // Zähler (noteCount) stimmen erst nach dem erneuten Laden des Baums.
   await refreshFolders();
   await refreshNotes();
-  requestDeleteFolder(folderId);
-  render(DeleteFolderDialog);
+  return { famId: fam.id };
 }
 
 beforeEach(async () => {
   await backend.resetAll();
-  ui.activeFolderId = null;
-  ui.searchQuery = "";
-  ui.activeTagId = null;
-  ui.folderDeleteId = null;
-  foldersState.list.splice(0, foldersState.list.length);
-  foldersState.rootCount = 0;
+  notes.splice(0, notes.length);
+  ui.folderDeleteIds = [];
 });
 
 afterEach(() => {
   cleanup();
-  ui.folderDeleteId = null;
+  ui.folderDeleteIds = [];
 });
 
-describe("Warntext nennt beide Zahlen", () => {
-  it("nennt 5 Notizen im Ordner und 3 in Unterordnern", async () => {
-    // Spec-Szenario „Warning names the counts“.
-    const { parentId } = await seedFolder();
-    await openDialog(parentId);
-    expect(screen.getByTestId("delete-folder-dialog")).toBeTruthy();
-    expect(
-      screen.getByTestId("delete-folder-sub").textContent,
-    ).toContain("Familie");
-    expect(
-      screen.getByTestId("delete-folder-direct-count").textContent,
-    ).toBe("5");
-    expect(
-      screen.getByTestId("delete-folder-sub-count").textContent,
-    ).toBe("3");
-  });
-
-  it("lässt den Unterordner-Zähler weg, wenn es keine gibt", async () => {
-    const folder = await backend.folders.create("Leer");
-    await refreshFolders();
-    requestDeleteFolder(folder.id);
+describe("Ordner-Lösch-Bestätigung (add-note-folders 6.2, bulk 5.2)", () => {
+  it("Warnt mit dem aggregierten Count; Default ist „Inhalt behalten“", async () => {
+    const { famId } = await familyFixture();
+    requestDeleteFolder(famId);
     render(DeleteFolderDialog);
-    expect(
-      screen.getByTestId("delete-folder-direct-count").textContent,
-    ).toBe("0");
-    expect(screen.queryByTestId("delete-folder-sub-count")).toBeNull();
-  });
-});
 
-describe("Bestätigung", () => {
-  it("Notizen rutschen zur Wurzel, Unterordner eine Ebene hoch", async () => {
-    // Spec-Szenario „Notes and subfolders survive the deletion“.
-    const { parentId, childId } = await seedFolder();
-    await openDialog(parentId);
-    await fireEvent.click(screen.getByTestId("delete-folder-confirm"));
-    await vi.waitFor(() => {
-      expect(ui.folderDeleteId).toBeNull();
-      expect(screen.queryByTestId("delete-folder-dialog")).toBeNull();
-    });
-    // Baum: „Familie“ weg; „Briefe“ ist jetzt ein Wurzel-Ordner.
-    expect(foldersState.list.some((f) => f.id === parentId)).toBe(false);
-    const child = foldersState.list.find((f) => f.id === childId);
-    expect(child).toBeTruthy();
-    expect(child?.parentId).toBeNull();
-    // Liste: alle 8 Notizen überlebt; keine hängt mehr im gelöschten Ordner.
-    expect(notes.length).toBe(8);
-    expect(notes.every((n) => n.folderId !== parentId)).toBe(true);
-    // Die 5 direkten Notizen sind ordnerlos (Wurzel), die 3 bleiben in „Briefe“.
-    expect(notes.filter((n) => n.folderId === null).length).toBe(5);
-    expect(notes.filter((n) => n.folderId === childId).length).toBe(3);
-  });
-
-  it("setzt den aktiven Ordner-Filter auf die Wurzel zurück", async () => {
-    const { parentId } = await seedFolder();
-    await refreshFolders();
-    ui.activeFolderId = parentId;
-    await openDialog(parentId);
-    await fireEvent.click(screen.getByTestId("delete-folder-confirm"));
-    await vi.waitFor(() => {
-      expect(ui.activeFolderId).toBeNull();
-    });
-  });
-});
-
-describe("Abbrechen", () => {
-  it("lässt Ordner, Notizen und Unterordner unverändert", async () => {
-    // Spec-Szenario „Cancelling keeps everything“.
-    const { parentId, childId } = await seedFolder();
-    await openDialog(parentId);
-    await fireEvent.click(screen.getByTestId("delete-folder-cancel"));
-    expect(ui.folderDeleteId).toBeNull();
-    expect(screen.queryByTestId("delete-folder-dialog")).toBeNull();
-    expect(foldersState.list.some((f) => f.id === parentId)).toBe(true);
-    expect(foldersState.list.find((f) => f.id === childId)?.parentId).toBe(
-      parentId,
+    // Titel nennt den Ordner, Warnbox zählt alle 5 Notizen (2 direkt + 3
+    // in „Briefe“), Unterordner werden hochgehoben.
+    expect(screen.getByTestId("delete-folder-dialog")).toBeTruthy();
+    expect(screen.getByTestId("delete-folder-title").textContent).toContain(
+      "Familie",
     );
-    expect(notes.length).toBe(8);
-    expect(notes.every((n) => n.folderId === null || n.folderId === parentId || n.folderId === childId)).toBe(true);
+    expect(screen.getByTestId("delete-folder-aggregate").textContent).toBe(
+      "5 Notizen",
+    );
+    expect(screen.getByTestId("delete-folder-sub").textContent).toContain(
+      "3 Notizen in Unterordnern",
+    );
+    expect(screen.getByTestId("delete-folder-sub").textContent).toContain(
+      "1 Unterordner",
+    );
+    // Default: „Inhalt behalten“ ist vorausgewählt, die Endgültigkeit nicht.
+    expect(
+      (screen.getByTestId("delete-folder-keep") as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(
+      (screen.getByTestId("delete-folder-recursive") as HTMLInputElement)
+        .checked,
+    ).toBe(false);
   });
 
-  it("Escape schließt ohne Löschung", async () => {
-    const { parentId } = await seedFolder();
-    await openDialog(parentId);
-    await fireEvent.keyDown(window, { key: "Escape" });
-    expect(ui.folderDeleteId).toBeNull();
+  it("Abbrechen löscht nichts", async () => {
+    const { famId } = await familyFixture();
+    requestDeleteFolder(famId);
+    render(DeleteFolderDialog);
+
+    await fireEvent.click(screen.getByTestId("delete-folder-cancel"));
     expect(screen.queryByTestId("delete-folder-dialog")).toBeNull();
-    expect(foldersState.list.some((f) => f.id === parentId)).toBe(true);
-  });
-});
-
-describe("m-swap-Vertrag (mobile-polish-einschub 5.2)", () => {
-  it("Bestätigungs-Knopf trägt m-swap, Trash-Icon, Text und aria-label", async () => {
-    const { parentId } = await seedFolder();
-    await openDialog(parentId);
-    const btn = screen.getByTestId("delete-folder-confirm");
-    expect(btn.classList.contains("m-swap")).toBe(true);
-    expect(btn.querySelector('svg[data-icon="trash"]')).toBeTruthy();
-    expect(btn.querySelector(".btn-text")?.textContent).toBe("Ordner löschen");
-    expect(btn.getAttribute("aria-label")).toBe("Ordner löschen");
+    expect(ui.folderDeleteIds).toEqual([]);
+    expect(foldersState.list.some((f) => f.id === famId)).toBe(true);
+    expect(notes.length).toBe(5);
   });
 
-  it("Abbrechen-Knopf trägt m-swap, X-Icon, Text und aria-label", async () => {
-    const { parentId } = await seedFolder();
-    await openDialog(parentId);
-    const btn = screen.getByTestId("delete-folder-cancel");
-    expect(btn.classList.contains("m-swap")).toBe(true);
-    expect(btn.querySelector('svg[data-icon="x"]')).toBeTruthy();
-    expect(btn.querySelector(".btn-text")?.textContent).toBe("Abbrechen");
-    expect(btn.getAttribute("aria-label")).toBe("Abbrechen");
+  it("„Inhalt behalten“ hebt Unterordner hoch und rutscht die Notizen an die Wurzel", async () => {
+    const { famId } = await familyFixture();
+    requestDeleteFolder(famId);
+    render(DeleteFolderDialog);
+
+    await fireEvent.click(screen.getByTestId("delete-folder-confirm"));
+    // fireEvent wartet nicht auf den async Handler; auf den finalen
+    // State-Reset warten (er folgt nach beiden Refresh-Läufen).
+    await vi.waitFor(() => expect(ui.folderDeleteIds).toEqual([]));
+    expect(foldersState.list.some((f) => f.id === famId)).toBe(false);
+    // „Briefe“ wurde eine Ebene hochgehoben (bleibt erhalten).
+    const briefe = foldersState.list.find((f) => f.name === "Briefe");
+    expect(briefe).toBeTruthy();
+    expect(briefe!.parentId).toBeNull();
+    // Direkt-Notizen werden root-Notizen; die Notizen in „Briefe“ bleiben
+    // in „Briefe“ (Backend-Keep-Semantik: nur Direkt-Inhalt wandert).
+    expect(notes.length).toBe(5);
+    expect(
+      notes
+        .filter((n) => n.title.startsWith("Familie"))
+        .every((n) => n.folderId === null),
+    ).toBe(true);
+    expect(notes.filter((n) => n.folderId === briefe!.id).length).toBe(3);
+  });
+
+  it("„Inhalt auch löschen“ entfernt den Ordner samt Unterordner UND Notizen endgültig", async () => {
+    const { famId } = await familyFixture();
+    requestDeleteFolder(famId);
+    render(DeleteFolderDialog);
+
+    // Endgültige Variante wählen (danger), dann bestätigen.
+    await fireEvent.click(screen.getByTestId("delete-folder-recursive"));
+    await fireEvent.click(screen.getByTestId("delete-folder-confirm"));
+    await vi.waitFor(() => expect(ui.folderDeleteIds).toEqual([]));
+    expect(foldersState.list.some((f) => f.id === famId)).toBe(false);
+    expect(foldersState.list.some((f) => f.name === "Briefe")).toBe(false);
+    expect(notes.length).toBe(0);
+  });
+
+  it("Bulk-Count über zwei Ordner addiert sich (inkl. gemeinsamer Unterordner-Zählung)", async () => {
+    // „Familie“ (5 Notizen, darunter „Briefe“) + „Briefe“ selbst: Die
+    // Aggregation zählt jeden Ordner des Unterbaus genau einmal — „Briefe“
+    // taucht als eigener Auswahl-Eintrag UND als Unterordner von „Familie“
+    // nicht doppelt auf.
+    const { famId } = await familyFixture();
+    const briefe = foldersState.list.find((f) => f.name === "Briefe")!;
+    requestDeleteFolder(famId);
+    ui.folderDeleteIds.push(briefe.id);
+    render(DeleteFolderDialog);
+
+    // 5 Notizen (alle), Unterordner: nur „Briefe“ (einmal, nicht doppelt).
+    expect(screen.getByTestId("delete-folder-aggregate").textContent).toBe(
+      "5 Notizen",
+    );
+    expect(screen.getByTestId("delete-folder-sub").textContent).toContain(
+      "1 Unterordner",
+    );
+
+    await fireEvent.click(screen.getByTestId("delete-folder-recursive"));
+    await fireEvent.click(screen.getByTestId("delete-folder-confirm"));
+    await vi.waitFor(() => expect(ui.folderDeleteIds).toEqual([]));
+    expect(foldersState.list.length).toBe(0);
+    expect(notes.length).toBe(0);
   });
 });

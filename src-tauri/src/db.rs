@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use rusqlite::{Connection, OptionalExtension};
 
 /// Aktueller Schema-Stand; neue Migrationen erhöhen die Zahl um 1.
-pub const SCHEMA_VERSION: i32 = 5;
+pub const SCHEMA_VERSION: i32 = 6;
 
 const SCHEMA_V1: &str = r#"
 CREATE TABLE IF NOT EXISTS notes (
@@ -244,6 +244,16 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
         tx.execute(&format!("PRAGMA user_version = {SCHEMA_VERSION}"), [])?;
         tx.commit()?;
     }
+    if version < 6 {
+        // v6: Ordner-Farben (redesign-note-explorer, Spec: note-folders —
+        // Folder color). Rein additiv: `color` ist optional (NULL = keine
+        // Farbe); Altbestände behalten ihre Ordner unverändert, kein
+        // Backfill. Der Explorer zeigt bei NULL keinen Farbpunkt.
+        let tx = conn.transaction()?;
+        tx.execute("ALTER TABLE folders ADD COLUMN color TEXT", [])?;
+        tx.execute(&format!("PRAGMA user_version = {SCHEMA_VERSION}"), [])?;
+        tx.commit()?;
+    }
     Ok(())
 }
 
@@ -434,6 +444,103 @@ mod tests {
                 .query_row("SELECT COUNT(*) FROM folders", [], |row| row.get(0))
                 .unwrap();
             assert_eq!(folders, 0);
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// v6-Migration: `folders.color` entsteht (rein additiv); Altbestand
+    /// (Ordner + Notizen aus v5) bleibt unangetastet (`color = NULL`);
+    /// ein zweiter Lauf ist idempotent.
+    #[test]
+    fn migration_v6_adds_folder_color_and_keeps_data() {
+        let path = temp_db_path("v6-color");
+        let _ = std::fs::remove_file(&path);
+        {
+            // Altbestand simulieren: v5-Stand (Ordner-Tabelle + folder_id),
+            // Version 5 — Db::open lässt danach nur die v6-Migration laufen.
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch(SCHEMA_V1).unwrap();
+            conn.execute(
+                "ALTER TABLE notes ADD COLUMN title_fold TEXT NOT NULL DEFAULT ''",
+                [],
+            )
+            .unwrap();
+            conn.execute_batch(SCHEMA_V3).unwrap();
+            // v4-Nachwirkung: Kategorie-Index und -Spalte verschwinden,
+            // damit der fixture echte v5-Gestalt hat.
+            conn.execute("DROP INDEX IF EXISTS idx_notes_category", [])
+                .unwrap();
+            conn.execute("ALTER TABLE notes DROP COLUMN category", [])
+                .unwrap();
+            conn.execute_batch(SCHEMA_V5).unwrap();
+            conn.execute(
+                "ALTER TABLE notes ADD COLUMN folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_notes_folder ON notes(folder_id)",
+                [],
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", 5).unwrap();
+            conn.execute(
+                "INSERT INTO folders (id, name, name_fold, parent_id, created_at)
+                 VALUES ('f1', 'Familie', 'familie', NULL, 't')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO notes (id, title, title_fold, body_json, body_text, body_text_fold, source_kind, folder_id, created_at, updated_at)
+                 VALUES ('n1', 'Alt', 'alt', '{}', 'x', 'x', 'manual', 'f1', 't', 't')",
+                [],
+            )
+            .unwrap();
+        }
+        {
+            let db = Db::open(&path).unwrap();
+            let conn = db.0.lock().unwrap();
+            // Spalte color existiert an folders.
+            let cols: Vec<String> = {
+                let mut stmt = conn.prepare("PRAGMA table_info(folders)").unwrap();
+                stmt.query_map([], |row| row.get(1))
+                    .unwrap()
+                    .collect::<Result<Vec<_>, _>>()
+                    .unwrap()
+            };
+            assert!(cols.iter().any(|c| c == "color"), "Spalten: {cols:?}");
+            // Altbestand unangetastet: Ordner + Notiz da, Farbe NULL.
+            let color: Option<String> = conn
+                .query_row("SELECT color FROM folders WHERE id='f1'", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(color, None);
+            let title: String = conn
+                .query_row("SELECT title FROM notes WHERE id='n1'", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(title, "Alt");
+            let version: i32 = conn
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .unwrap();
+            assert_eq!(version, SCHEMA_VERSION);
+        }
+        // Zweiter Lauf: idempotent, kein Fehler, Farbe bleibt NULL.
+        {
+            let db = Db::open(&path).unwrap();
+            let conn = db.0.lock().unwrap();
+            let color: Option<String> = conn
+                .query_row("SELECT color FROM folders WHERE id='f1'", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(color, None);
+            let version: i32 = conn
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .unwrap();
+            assert_eq!(version, SCHEMA_VERSION);
         }
         let _ = std::fs::remove_file(&path);
     }

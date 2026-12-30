@@ -2,32 +2,54 @@
   /**
    * Lösch-Bestätigung (Task 6.2): Notiz erst nach ausdrücklicher
    * Bestätigung entfernen. Optik nach docs/mockups (Modal-Klassen).
+   *
+   * Sammel-Form (redesign-note-explorer Task 5.1): die Action-Bar der
+   * Mehrfachauswahl setzt `ui.noteDeleteIds`; der Dialog nennt dann die
+   * Anzahl und bestätigt den atomaren Sammel-Löschlauf.
    */
-  import { ui, notes, cancelDeleteNote, confirmDeleteNote } from "../lib/state.svelte";
+  import {
+    ui,
+    notes,
+    cancelDeleteNote,
+    confirmDeleteNote,
+    cancelDeleteNotes,
+    confirmDeleteNotes,
+  } from "../lib/state.svelte";
   import ActionIcon from "./ActionIcon.svelte";
 
   let primaryBtn = $state<HTMLButtonElement>();
+
+  const bulk = $derived(ui.noteDeleteIds.length > 0);
+  const noteCount = $derived(ui.noteDeleteIds.length);
+  const open = $derived(bulk || ui.deleteConfirmId !== null);
 
   const noteTitle = $derived(
     notes.find((n) => n.id === ui.deleteConfirmId)?.title ?? "Diese Notiz",
   );
 
   $effect(() => {
-    if (ui.deleteConfirmId) primaryBtn?.focus();
+    if (open) primaryBtn?.focus();
   });
 
+  function onCancel(): void {
+    if (bulk) cancelDeleteNotes();
+    else cancelDeleteNote();
+  }
+
   function onKeydown(e: KeyboardEvent): void {
-    if (e.key === "Escape") cancelDeleteNote();
+    if (e.key === "Escape") onCancel();
   }
 
   async function onDelete(): Promise<void> {
-    await confirmDeleteNote(); // Bei Fehler bleibt der Dialog offen.
+    // Bei Fehler bleibt der Dialog offen.
+    if (bulk) await confirmDeleteNotes();
+    else await confirmDeleteNote();
   }
 </script>
 
 <svelte:window onkeydown={onKeydown} />
 
-{#if ui.deleteConfirmId}
+{#if open}
   <div class="modal-scrim" data-testid="delete-dialog">
     <div
       class="import-modal"
@@ -40,10 +62,19 @@
           <svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13" /><path d="M10 11v6M14 11v6" /></svg>
         </div>
         <div>
-          <div class="modal-title" id="delete-dialog-title">Notiz löschen?</div>
+          <div class="modal-title" id="delete-dialog-title">
+            {bulk ? "Notizen löschen?" : "Notiz löschen?"}
+          </div>
           <div class="modal-sub" data-testid="delete-dialog-sub">
-            „{noteTitle}“ wird endgültig entfernt. Das lässt sich nicht
-            rückgängig machen.
+            {#if bulk}
+              <!-- Sammel-Form: die Anzahl statt eines Titels (Spec: „confirmed
+                   in one dialog naming the counts"). -->
+              {noteCount} Notizen werden endgültig entfernt. Das lässt sich
+              nicht rückgängig machen.
+            {:else}
+              „{noteTitle}“ wird endgültig entfernt. Das lässt sich nicht
+              rückgängig machen.
+            {/if}
           </div>
         </div>
       </div>
@@ -54,7 +85,7 @@
           class="btn btn-outline m-swap"
           aria-label="Abbrechen"
           data-testid="delete-cancel"
-          onclick={cancelDeleteNote}
+          onclick={onCancel}
         >
           <ActionIcon name="x" />
           <span class="btn-text">Abbrechen</span>

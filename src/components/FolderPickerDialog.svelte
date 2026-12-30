@@ -1,47 +1,87 @@
 <script lang="ts">
-  import { moveNoteToFolder, copyNoteToFolder } from "../lib/state.svelte";
+  import {
+    moveNoteToFolder,
+    copyNoteToFolder,
+    bulkMoveNotes,
+    bulkCopyNotes,
+    bulkMoveFolders,
+  } from "../lib/state.svelte";
   import FolderPicker from "./FolderPicker.svelte";
   import ActionIcon from "./ActionIcon.svelte";
 
   /**
-   * Ordner-Ziel-Auswahl (add-note-folders Task 4.2/5.1) in zwei Formen:
+   * Ordner-Ziel-Auswahl (add-note-folders Task 4.2/5.1) in drei Formen:
    *
    * - Dialog (Standard): vom Kontextmenü („Verschieben/Kopieren nach …“)
    *   geöffnet; bestätigt mit `moveNoteToFolder`/`copyNoteToFolder`, die
    *   Tree + Zähler aktualisieren sich über die State-Aktionen selbst.
+   * - Sammel-Dialog (redesign-note-explorer Task 5.3): mit `ids` (+ `kind`)
+   *   öffnet die Action-Bar der Mehrfachauswahl; bestätigt ruft
+   *   `bulkMoveNotes`/`bulkCopyNotes`/`bulkMoveFolders` mit allen IDs auf
+   *   (eine Transaktion). Ein Zyklus-Ziel lehnt das Backend ab — der Fehler
+   *   erscheint im Dialog, der bleibt offen. `onConfirmed` meldet den
+   *   Erfolg (Host: Auswahl leeren, bei Verschieben navigieren).
    * - Sektion (`section`): eingebettet in die Confirm-Schritte der
    *   Import-Dialoge (MWB/generisch/Paste) unter der Tag-Auswahl — ohne
    *   Modal-Rahmen und ohne eigene Bestätigung (der Import-Commit trägt
    *   die Auswahl).
    *
    * Die Ziel-Auswahl ist eine bindbare Prop: der Host initialisiert sie
-   * (beim Verschieben/Kopieren mit dem aktuellen Ordner der Notiz, beim
-   * Import mit „Ohne Ordner“).
+   * (beim Verschieben/Kopieren mit dem aktuellen Ordner der Notiz bzw. der
+   * aktiven Ansicht, beim Import mit „Ohne Ordner“).
    */
   let {
     selected = $bindable<string | null>(null),
     noteId,
     noteTitle = "",
+    ids,
+    kind = "notes",
     mode = "move",
     section = false,
     onDone,
+    onConfirmed,
   }: {
     selected?: string | null;
     noteId?: string;
     noteTitle?: string;
+    /** Sammel-Ziel (Task 5.3): IDs der gewählten Notizen/Ordner. */
+    ids?: string[];
+    /** Was die `ids` sind — Ordner können nur verschoben werden. */
+    kind?: "notes" | "folders";
     mode?: "move" | "copy";
     section?: boolean;
     onDone?: () => void;
+    /** Nur bei Erfolg des Sammel-Laufs (Task 5.3). */
+    onConfirmed?: () => void;
   } = $props();
 
   let busy = $state(false);
   let error = $state("");
   let confirmBtn: HTMLButtonElement | undefined = $state();
 
+  const bulkCount = $derived(ids?.length ?? 0);
+  const bulk = $derived(bulkCount > 0);
+
   const title = $derived(
-    mode === "move"
-      ? `„${noteTitle}“ verschieben`
-      : `„${noteTitle}“ kopieren`,
+    bulk
+      ? kind === "folders"
+        ? `${bulkCount} Ordner verschieben`
+        : `${bulkCount} Notizen ${mode === "move" ? "verschieben" : "kopieren"}`
+      : mode === "move"
+        ? `„${noteTitle}“ verschieben`
+        : `„${noteTitle}“ kopieren`,
+  );
+
+  const sub = $derived(
+    bulk
+      ? kind === "folders"
+        ? "Alle gewählten Ordner werden unter den Zielordner verschoben."
+        : mode === "move"
+          ? "Alle gewählten Notizen wandern in den Zielordner."
+          : "Jede gewählte Notiz erhält dort eine Kopie; die Originale bleiben unverändert."
+      : mode === "move"
+        ? "Wähle den Zielordner — inkludiert werden auch Unterordner."
+        : "Die Kopie landet im gewählten Ordner; das Original bleibt unverändert.",
   );
 
   // Fokus auf die Bestätigung, sobald der Dialog öffnet.
@@ -59,7 +99,28 @@
   }
 
   async function confirm(): Promise<void> {
-    if (!noteId || busy) return;
+    if (busy) return;
+    if (bulk && ids) {
+      // Sammel-Lauf (Task 5.3): eine Transaktion über alle IDs; ein Zyklus-
+      // Ziel lehnt das Backend ab — Fehler erscheinen im Dialog (er bleibt
+      // offen), Erfolg meldet `onConfirmed` an den Host.
+      busy = true;
+      error = "";
+      try {
+        if (kind === "folders") await bulkMoveFolders([...ids], selected);
+        else if (mode === "move") await bulkMoveNotes([...ids], selected);
+        else await bulkCopyNotes([...ids], selected);
+        onConfirmed?.();
+        onDone?.();
+      } catch (e) {
+        error =
+          e instanceof Error ? e.message : "Die Aktion ist fehlgeschlagen.";
+      } finally {
+        busy = false;
+      }
+      return;
+    }
+    if (!noteId) return;
     busy = true;
     error = "";
     try {
@@ -110,10 +171,8 @@
           <div class="modal-title" id="folder-picker-title" data-testid="folder-picker-title">
             {title}
           </div>
-          <div class="modal-sub">
-            {mode === "move"
-              ? "Wähle den Zielordner — inkludiert werden auch Unterordner."
-              : "Die Kopie landet im gewählten Ordner; das Original bleibt unverändert."}
+          <div class="modal-sub" data-testid="folder-picker-sub">
+            {sub}
           </div>
         </div>
       </div>

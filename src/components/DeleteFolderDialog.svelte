@@ -1,9 +1,11 @@
 <script lang="ts">
   /**
-   * Ordner-Lösch-Warnung (add-note-folders Task 6.1): benennt die Anzahl der
-   * Notizen im Ordner selbst UND die in seinen Unterordnern, verlangt
-   * ausdrückliche Bestätigung. Nach dem Löschen rutschen die direkten Notizen
-   * zu „Alle Notizen", die Unterordner eine Ebene hoch — nichts geht verloren.
+   * Ordner-Lösch-Warnung (add-note-folders Task 6.1; Mehrfachauswahl in
+   * redesign-note-explorer Task 5.2): bestätigt ausdrücklich, was passiert —
+   * „Inhalt behalten" (Direkt-Notizen wandern zur Wurzel, Unterordner eine
+   * Ebene hoch) oder „Inhalt auch löschen" (rekursiv, endgültig). Bei
+   * mehreren Ordnern zeigt die Aggregat-Zahl über den vereinigten
+   * Auswahl-Unterbau (Überlappungen zählen nur einmal).
    */
   import {
     ui,
@@ -14,26 +16,61 @@
   import ActionIcon from "./ActionIcon.svelte";
 
   let primaryBtn = $state<HTMLButtonElement>();
+  /** Lösch-Variante: „Inhalt behalten" (Default) oder „Inhalt auch löschen". */
+  let variant = $state<"keep" | "recursive">("keep");
 
-  const folder = $derived(
-    foldersState.list.find((f) => f.id === ui.folderDeleteId),
+  /** Gewählte Ordner, die noch existieren (veraltete IDs ignoriert). */
+  const selectedFolders = $derived(
+    foldersState.list.filter((f) => ui.folderDeleteIds.includes(f.id)),
   );
 
-  // Warntext-Zahlen (Spec „Warning names the counts"): direkt vs. Unterordner.
-  const directNotes = $derived(folder?.noteCount ?? 0);
-  const subNotes = $derived(folder ? folder.totalCount - folder.noteCount : 0);
-  // Direkte Unterordner, die eine Ebene hoch gehoben werden.
-  const liftedFolders = $derived(
-    folder
-      ? foldersState.list.filter((f) => f.parentId === folder.id).length
-      : 0,
+  /** IDs aller Ordner im Auswahl-Unterbau (rekursive Vereinigung,
+   *  Duplikate entfernt) — dieselbe Menge, die das Backend zählt. */
+  const subtreeIds = $derived.by(() => {
+    const ids = new Set<string>();
+    const stack = [...ui.folderDeleteIds];
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      if (ids.has(id)) continue;
+      ids.add(id);
+      for (const f of foldersState.list) {
+        if (f.parentId === id) stack.push(f.id);
+      }
+    }
+    return ids;
+  });
+
+  // Warntext-Zahlen (Spec: „Warning names the counts"): jeder Ordner des
+  // Unterbaus zählt über seinen Direkt-Zähler (noteCount) genau einmal —
+  // Überlappungen zwischen gewählten Ordnern werden nicht doppelt gezählt.
+  const aggregateNotes = $derived(
+    foldersState.list
+      .filter((f) => subtreeIds.has(f.id))
+      .reduce((sum, f) => sum + f.noteCount, 0),
+  );
+  const directNotes = $derived(
+    selectedFolders.reduce((sum, f) => sum + f.noteCount, 0),
+  );
+  const subNotes = $derived(aggregateNotes - directNotes);
+  /** Direkte Unterordner der gewählten Ordner (Liste ist eindeutig). */
+  const subFolders = $derived(
+    foldersState.list.filter(
+      (f) => f.parentId !== null && ui.folderDeleteIds.includes(f.parentId),
+    ).length,
   );
 
-  const plural = (n: number, one: string, many: string): string =>
-    n === 1 ? one : many;
+  const title = $derived(
+    selectedFolders.length === 1
+      ? `Ordner „${selectedFolders[0].name}“ löschen?`
+      : `${selectedFolders.length} Ordner löschen?`,
+  );
 
   $effect(() => {
-    if (ui.folderDeleteId) primaryBtn?.focus();
+    if (ui.folderDeleteIds.length > 0) {
+      // Bei jedem Öffnen zurück auf die sichere Variante.
+      variant = "keep";
+      primaryBtn?.focus();
+    }
   });
 
   function onKeydown(e: KeyboardEvent): void {
@@ -41,13 +78,13 @@
   }
 
   async function onDelete(): Promise<void> {
-    await confirmDeleteFolder(); // Bei Fehler bleibt der Dialog offen.
+    await confirmDeleteFolder(variant === "recursive"); // Bei Fehler bleibt der Dialog offen.
   }
 </script>
 
 <svelte:window onkeydown={onKeydown} />
 
-{#if ui.folderDeleteId && folder}
+{#if selectedFolders.length > 0}
   <div class="modal-scrim" data-testid="delete-folder-dialog">
     <div
       class="import-modal"
@@ -60,33 +97,48 @@
           <svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13" /><path d="M10 11v6M14 11v6" /></svg>
         </div>
         <div>
-          <div class="modal-title" id="delete-folder-dialog-title">Ordner löschen?</div>
-          <div class="modal-sub" data-testid="delete-folder-sub">
-            „{folder.name}“ wird gelöscht. Die Notizen bleiben erhalten,
-            wechseln aber ihren Platz.
-          </div>
+          <div
+            class="modal-title"
+            id="delete-folder-dialog-title"
+            data-testid="delete-folder-title"
+          >{title}</div>
+          <div class="modal-sub" data-testid="delete-folder-aggregate">{aggregateNotes} Notizen</div>
         </div>
       </div>
-      <div class="modal-body" data-testid="delete-folder-counts">
-        <div class="count-line">
-          <span class="count" data-testid="delete-folder-direct-count">{directNotes}</span>
-          <span>{plural(directNotes, "Notiz", "Notizen")} in diesem Ordner —
-            sie wandern zu „Alle Notizen“.</span>
+      <div class="modal-body">
+        <div class="modal-sub" data-testid="delete-folder-sub">
+          {#if subNotes > 0}{subNotes} Notizen in Unterordnern{/if}
+          {#if subNotes > 0 && subFolders > 0}, {/if}
+          {#if subFolders > 0}{subFolders} Unterordner{/if}
         </div>
-        {#if subNotes > 0}
-          <div class="count-line">
-            <span class="count" data-testid="delete-folder-sub-count">{subNotes}</span>
-            <span>{plural(subNotes, "Notiz", "Notizen")} in Unterordnern — sie
-              bleiben in ihren Unterordnern.</span>
-          </div>
-        {/if}
-        {#if liftedFolders > 0}
-          <div class="count-line">
-            <span class="count" data-testid="delete-folder-lifted-count">{liftedFolders}</span>
-            <span>{plural(liftedFolders, "Unterordner", "Unterordner")} rücken
-              eine Ebene hoch.</span>
-          </div>
-        {/if}
+        <label class={["variant", variant === "keep" ? "on" : ""]}>
+          <input
+            type="radio"
+            name="folder-delete-variant"
+            data-testid="delete-folder-keep"
+            checked={variant === "keep"}
+            onclick={() => (variant = "keep")}
+          />
+          <span>
+            <strong>Inhalt behalten</strong>
+            <small>Notizen wandern zu „Alle Notizen“, Unterordner rücken eine
+              Ebene hoch — nichts geht verloren.</small>
+          </span>
+        </label>
+        <label class={["variant danger", variant === "recursive" ? "on" : ""]}>
+          <input
+            type="radio"
+            name="folder-delete-variant"
+            data-testid="delete-folder-recursive"
+            checked={variant === "recursive"}
+            onclick={() => (variant = "recursive")}
+          />
+          <span>
+            <strong>Inhalt auch löschen</strong>
+            <small>Ordner, Unterordner und alle Notizen darin werden endgültig
+              entfernt.</small>
+          </span>
+        </label>
         <div class="count-note">Das lässt sich nicht rückgängig machen.</div>
       </div>
       <div class="modal-foot">
@@ -183,23 +235,45 @@
     flex-direction: column;
     gap: 8px;
   }
-  .count-line {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    font-size: 0.8125rem;
-    color: var(--text);
+  .modal-body .modal-sub {
+    margin-top: 0;
   }
-  .count {
+  .variant {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    cursor: pointer;
+  }
+  .variant input {
     flex: none;
-    min-width: 26px;
-    text-align: center;
-    font-weight: 800;
-    font-size: 0.875rem;
-    background: color-mix(in srgb, var(--danger) 12%, var(--panel-2));
+    margin-top: 2px;
+  }
+  .variant strong {
+    display: block;
+    font-size: 0.8125rem;
+  }
+  .variant small {
+    display: block;
+    color: var(--muted);
+    font-size: 0.75rem;
+    margin-top: 2px;
+  }
+  .variant.on {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent-soft) 55%, var(--panel));
+  }
+  .variant.danger input {
+    accent-color: var(--danger);
+  }
+  .variant.danger strong {
     color: var(--danger);
-    border-radius: 8px;
-    padding: 2px 6px;
+  }
+  .variant.danger.on {
+    border-color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 9%, var(--panel));
   }
   .count-note {
     font-size: 0.75rem;

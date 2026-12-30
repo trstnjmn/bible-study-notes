@@ -74,18 +74,22 @@ export interface NotesListParams {
   query?: string | null;
   /** Optional: nur Notizen mit diesem Tag (Tag-Kennung/ID). */
   tag?: string | null;
-  /** Optional: nur Notizen in diesem Ordner UND allen Unterordnern. */
+  /** Optional: nur Notizen DIREKT in diesem Ordner (Explorer Drill-down,
+   *  keine Unterordner — Spec: note-folders). */
   folder?: string | null;
 }
 
 // ----- Ordner (Spiegelung der Rust-Befehle aus folders.rs) ------------------
 
-/** Ein Ordner (Ergebnis von Anlegen/Umbenennen). */
+/** Ein Ordner (Ergebnis von Anlegen/Umbenennen/Färben). */
 export interface Folder {
   id: string;
   name: string;
   /** Elternordner (Kennung); null = Wurzelebene. */
   parentId: string | null;
+  /** Ordner-Farbe aus der Fix-Palette (`#rrggbb`); null = keine Farbe
+   *  (Spec: note-folders — Folder color). */
+  color: string | null;
 }
 
 /** Ein Knoten des Ordner-Baums (geflacht, Vororder, mit Tiefe). */
@@ -99,22 +103,29 @@ export interface FolderNode {
   noteCount: number;
   /** Notizen direkt + in allen Unterordnern. */
   totalCount: number;
+  /** Ordner-Farbe (`#rrggbb`) oder null (Spec: note-folders). */
+  color: string | null;
 }
 
-/** Ergebnis des Ordner-Löschens (Zahlen für den Warntext). */
+/** Ergebnis des Ordner-Löschens (Zahlen für den Warntext und das
+ *  Nach-Zustands-Protokoll). */
 export interface FolderDeleteResult {
-  /** Notizen, die an die Wurzel gerutscht sind. */
+  /** Notizen, die an die Wurzel gerutscht sind („Inhalt behalten“). */
   movedNotes: number;
   /** Notizen in Unterordnern (rekursiv). */
   subfolderNotes: number;
   /** Direkte Unterordner, die eine Ebene hoch gehoben wurden. */
   liftedFolders: number;
+  /** Notizen, die rekursiv endgültig gelöscht wurden („Inhalt auch
+   *  löschen“; 0 bei „Inhalt behalten“). */
+  deletedNotes: number;
 }
 
-/** Antwort von `folders_list`: Baum plus Gesamtzahl für „Alle Notizen“. */
+/** Antwort von `folders_list`: Baum plus Zähler für „Alle Notizen“. */
 export interface FolderTreeResponse {
   nodes: FolderNode[];
-  /** Anzahl aller Notizen (auch ordnerloser) — Zähler der Wurzel. */
+  /** Anzahl der Notizen OHNE Ordner — Badge der Wurzel („was beim
+   *  Öffnen sichtbar ist“, Spec: note-folders). */
   rootCount: number;
 }
 
@@ -255,6 +266,30 @@ export function notesDuplicate(
   return invoke("notes_duplicate", { noteId, folderId });
 }
 
+/** Verschiebt mehrere Notizen in einen Ordner (`null` = Wurzel); liefert
+ *  die Anzahl geänderter Notizen. Alles oder nichts. */
+export function notesBulkMove(
+  ids: string[],
+  folderId: string | null,
+): Promise<number> {
+  return invoke("notes_bulk_move", { ids, folderId });
+}
+
+/** Kopiert mehrere Notizen 1:1 in einen Ordner (`null` = Wurzel); liefert
+ *  die neuen Kopien. Eine Transaktion über alle Kopien. */
+export function notesBulkCopy(
+  ids: string[],
+  folderId: string | null,
+): Promise<Note[]> {
+  return invoke("notes_bulk_copy", { ids, folderId });
+}
+
+/** Löscht mehrere Notizen; liefert die Anzahl gelöschter Notizen. Alles
+ *  oder nichts. */
+export function notesBulkDelete(ids: string[]): Promise<number> {
+  return invoke("notes_bulk_delete", { ids });
+}
+
 /** Ordner-Baum (geflacht, Vororder, mit Tiefe und Zählern) plus die
  *  Gesamtzahl aller Notizen für den Wurzel-Zähler „Alle Notizen“. */
 export function foldersList(): Promise<FolderTreeResponse> {
@@ -274,10 +309,46 @@ export function folderRename(id: string, name: string): Promise<Folder> {
   return invoke("folder_rename", { id, name });
 }
 
-/** Löscht einen Ordner (auch mit Inhalt); liefert die Zahlen für den
- *  Warntext bzw. das Nach-Zustands-Protokoll. */
-export function folderDelete(id: string): Promise<FolderDeleteResult> {
-  return invoke("folder_delete", { id });
+/** Setzt (oder entfernt, `null`) die Farbe eines Ordners aus der Fix-
+ *  Palette (`#rrggbb`); liefert den Ordner (Spec: note-folders —
+ *  Folder color). */
+export function folderSetColor(
+  id: string,
+  color: string | null,
+): Promise<Folder> {
+  return invoke("folder_set_color", { id, color });
+}
+
+/** Löscht einen Ordner; `deleteContents` entscheidet „Inhalt auch löschen"
+ *  (rekursiv, endgültig) vs. „Inhalt behalten" (Notizen an die Wurzel,
+ *  Unterordner eine Ebene hoch); liefert die Zahlen für den Warntext bzw.
+ *  das Nach-Zustands-Protokoll. */
+export function folderDelete(
+  id: string,
+  deleteContents: boolean,
+): Promise<FolderDeleteResult> {
+  return invoke("folder_delete", { id, deleteContents });
+}
+
+/** Löscht mehrere Ordner auf einmal; `deleteContents` wie bei
+ *  `folderDelete`. Alles oder nichts: fehlt ein Ordner, ändert sich
+ *  nichts. */
+export function foldersBulkDelete(
+  ids: string[],
+  deleteContents: boolean,
+): Promise<FolderDeleteResult> {
+  return invoke("folders_bulk_delete", { ids, deleteContents });
+}
+
+/** Verschiebt mehrere Ordner unter einen neuen Eltern-Ordner (`null` =
+ *  Wurzel). Zyklus-Check: Ziel darf nicht selbst oder Nachfahre eines
+ *  gezogenen Ordners sein (Spec: note-folders — Multi-selection and bulk
+ *  actions). */
+export function foldersBulkMove(
+  ids: string[],
+  newParentId: string | null,
+): Promise<void> {
+  return invoke("folders_bulk_move", { ids, newParentId });
 }
 
 /** Löscht alle lokalen Daten; `includeBible` gibt an, ob die importierte
@@ -355,6 +426,15 @@ export const tauriBackend: Backend = {
   async duplicateNote(noteId, folderId) {
     return notesDuplicate(noteId, folderId);
   },
+  async bulkMoveNotes(ids, folderId) {
+    return notesBulkMove(ids, folderId);
+  },
+  async bulkCopyNotes(ids, folderId) {
+    return notesBulkCopy(ids, folderId);
+  },
+  async bulkDeleteNotes(ids) {
+    return notesBulkDelete(ids);
+  },
   async tagCounts(query) {
     return notesTagCounts(query);
   },
@@ -374,8 +454,17 @@ export const tauriBackend: Backend = {
     async rename(id, name) {
       return folderRename(id, name);
     },
-    async remove(id) {
-      return folderDelete(id);
+    async setColor(id, color) {
+      return folderSetColor(id, color);
+    },
+    async remove(id, deleteContents) {
+      return folderDelete(id, deleteContents);
+    },
+    async bulkRemove(ids, deleteContents) {
+      return foldersBulkDelete(ids, deleteContents);
+    },
+    async bulkMove(ids, newParentId) {
+      return foldersBulkMove(ids, newParentId);
     },
   },
 };

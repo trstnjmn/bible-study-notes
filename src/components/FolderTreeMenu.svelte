@@ -1,13 +1,17 @@
 <script lang="ts">
   /**
-   * ⋯-Menü eines Ordners (add-note-folders Task 6.1): „Umbenennen“ startet
-   * die Inline-Umbenennung im Baum, „Löschen“ öffnet die Lösch-Warnung
-   * (DeleteFolderDialog). Muster: NoteContextMenu — Scrim für Klick
-   * außerhalb, Escape schließt, Position wird an den Fensterrand geklemmt.
+   * ⋯-Menü eines Ordners (add-note-folders Task 6.1, erweitert in
+   * redesign-note-explorer Task 4.1): „Umbenennen“ startet die
+   * Inline-Umbenennung, „Farbe“ den Swatch-Wähler (Fix-Palette),
+   * „Neuer Unterordner …“ legt einen Unterpunkt an und „Löschen“ öffnet
+   * die Lösch-Warnung (DeleteFolderDialog). Muster: NoteContextMenu —
+   * Scrim für Klick außerhalb, Escape schließt, Position wird an den
+   * Fensterrand geklemmt.
    *
    * Mobile-Polish (5.2): die Einträge sind `m-swap`-Buttons — Desktop
-   * zeigt den Text, `.app-shell.mobile` das Icon (Trash/Stift) statt
-   * Text; `aria-label` trägt den accessibility-Namen auf beiden Wegen.
+   * zeigt den Text, `.app-shell.mobile` das Icon (Stift/Palette/Ordner/
+   * Trash) statt Text; `aria-label` trägt den accessibility-Namen auf
+   * beiden Wegen.
    */
   import ActionIcon from "./ActionIcon.svelte";
 
@@ -16,6 +20,8 @@
     y,
     folderName,
     onRename,
+    onColor,
+    onSubfolder,
     onDelete,
     onClose,
   }: {
@@ -23,13 +29,15 @@
     y: number;
     folderName: string;
     onRename: () => void;
+    onColor: () => void;
+    onSubfolder: () => void;
     onDelete: () => void;
     onClose: () => void;
   } = $props();
 
   // Größen-Schätzung fürs Rand-Klemmen (jsdom: 1024×768).
   const MENU_W = 200;
-  const MENU_H = 108;
+  const MENU_H = 180;
 
   const left = $derived(Math.max(8, Math.min(x, window.innerWidth - MENU_W - 8)));
   const top = $derived(Math.max(8, Math.min(y, window.innerHeight - MENU_H - 8)));
@@ -70,6 +78,28 @@
   >
     <ActionIcon name="pen" />
     <span class="btn-text">Umbenennen</span>
+  </button>
+  <button
+    type="button"
+    role="menuitem"
+    class="ctx-item m-swap"
+    aria-label="Farbe wählen"
+    data-testid="folder-ctx-color"
+    onclick={onColor}
+  >
+    <ActionIcon name="palette" />
+    <span class="btn-text">Farbe</span>
+  </button>
+  <button
+    type="button"
+    role="menuitem"
+    class="ctx-item m-swap"
+    aria-label="Neuen Unterordner anlegen"
+    data-testid="folder-ctx-subfolder"
+    onclick={onSubfolder}
+  >
+    <ActionIcon name="folder-plus" />
+    <span class="btn-text">Neuer Unterordner …</span>
   </button>
   <button
     type="button"

@@ -35,6 +35,7 @@ import type {
 } from "./api";
 import { settings } from "./settings.svelte";
 import { reading, closeReader } from "./reading.svelte";
+import { clearSelection } from "./explorer.svelte";
 import {
   bodyTextFromDocJSON,
   docJSONFromText,
@@ -75,7 +76,8 @@ export interface Backend {
     query: string | null;
     /** Tag-Kennung; nur Notizen mit diesem Tag (einziger Klassen-Filter). */
     tag?: string | null;
-    /** Ordner-Kennung; der Ordner plus alle Unterordner (Spec: note-folders). */
+    /** Ordner-Kennung; nur Notizen DIREKT in diesem Ordner (Explorer
+     *  Drill-down, keine Unterordner — Spec: note-folders). */
     folder?: string | null;
   }): Promise<NoteSummary[]>;
   getNote(id: string): Promise<Note>;
@@ -108,6 +110,15 @@ export interface Backend {
   /** Kopiert eine Notiz in einen Ordner (`null` = Wurzel); neue UUID,
    *  Titel/Inhalt/Formatierung/Tags 1:1, Original unverändert. */
   duplicateNote(noteId: string, folderId: string | null): Promise<Note>;
+  /** Verschiebt mehrere Notizen in einen Ordner (`null` = Wurzel); liefert
+   *  die Anzahl geänderter Notizen. Alles oder nichts. */
+  bulkMoveNotes(ids: string[], folderId: string | null): Promise<number>;
+  /** Kopiert mehrere Notizen 1:1 in einen Ordner (`null` = Wurzel); liefert
+   *  die neuen Kopien. Eine Transaktion über alle Kopien. */
+  bulkCopyNotes(ids: string[], folderId: string | null): Promise<Note[]>;
+  /** Löscht mehrere Notizen; liefert die Anzahl gelöschter Notizen. Alles
+   *  oder nichts. */
+  bulkDeleteNotes(ids: string[]): Promise<number>;
   /** Notiz-Zähler pro Tag-Kennung; optional mit demselben Suchfilter. */
   tagCounts(query: string | null): Promise<Record<string, number>>;
   /** Löscht sämtliche lokalen Daten (Notizen, Tags, Entwürfe, Lesestatus).
@@ -119,14 +130,26 @@ export interface Backend {
   /** Ordner-CRUD (Spec: note-folders). */
   folders: {
     /** Geflachter Baum (Vororder, Eltern vor Kindern) mit Tiefe und Zählern,
-     *  plus die Gesamtzahl aller Notizen für den Wurzel-Zähler. */
+     *  plus die Anzahl der Notizen OHNE Ordner für den Wurzel-Zähler. */
     list(): Promise<FolderTreeResponse>;
     /** Legt einen Ordner an (optional unter einem Parent). */
     create(name: string, parentId?: string | null): Promise<Folder>;
     /** Benennt einen Ordner um; ID bleibt gleich. */
     rename(id: string, name: string): Promise<Folder>;
-    /** Löscht einen Ordner (auch mit Inhalt); liefert die Zahlen. */
-    remove(id: string): Promise<FolderDeleteResult>;
+    /** Setzt (oder entfernt, `null`) die Ordner-Farbe (`#rrggbb`). */
+    setColor(id: string, color: string | null): Promise<Folder>;
+    /** Löscht einen Ordner; `deleteContents` = „Inhalt auch löschen"
+     *  (rekursiv, endgültig) vs. „Inhalt behalten". */
+    remove(id: string, deleteContents: boolean): Promise<FolderDeleteResult>;
+    /** Löscht mehrere Ordner; alles oder nichts (Spec: note-folders —
+     *  Multi-selection and bulk actions). */
+    bulkRemove(
+      ids: string[],
+      deleteContents: boolean,
+    ): Promise<FolderDeleteResult>;
+    /** Verschiebt mehrere Ordner unter einen neuen Parent (`null` = Wurzel);
+     *  Zyklus-Ziel wird abgelehnt. */
+    bulkMove(ids: string[], newParentId: string | null): Promise<void>;
   };
 }
 
@@ -158,15 +181,18 @@ export const ui = $state({
   activeTagId: null as string | null,
   /** Wahr, während der Tag-Verwaltungs-Dialog offen ist (Task 2.1). */
   tagManagerOpen: false,
-  /** Aktiver Ordner-Filter (Ordner-Kennung); null = „Alle Notizen“ (Wurzel).
-   *  Die Auswahl zeigt den Ordner plus alle Unterordner. */
+  /** Aktiver Ordner-Filter (Ordner-Kennung); null = „Alle Notizen" (Wurzel).
+   *  Drill-down: zeigt nur die Direkt-Inhalte des Ordners (Spec:
+   *  note-folders — Navigate into folders). */
   activeFolderId: null as string | null,
-  /** Ordner-ID, deren Löschung gerade bestätigt werden soll (add-note-folders
-   *  Task 6.1); Muster: `deleteConfirmId`. */
-  folderDeleteId: null as string | null,
-  /** Notizspalte eingeklappt — wirkt nur im expanded-Layout (Desktop);
-   *  mobile-layout D4. Persistiert via localStorage (siehe unten). */
-  notesCollapsed: false,
+  /** IDs der Ordner, deren Löschung gerade bestätigt werden soll
+   *  (add-note-folders Task 6.1; Mehrfachauswahl in redesign-note-explorer
+   *  Task 5.2); Muster: `deleteConfirmId`. */
+  folderDeleteIds: [] as string[],
+  /** IDs der Notizen, deren Sammel-Löschung gerade bestätigt werden soll
+   *  (redesign-note-explorer Task 5.1, Action-Bar der Mehrfachauswahl);
+   *  Muster: `folderDeleteIds`. */
+  noteDeleteIds: [] as string[],
 });
 
 export const notes = $state<NoteSummary[]>([]);
@@ -185,8 +211,8 @@ export const tagsState = $state<{
 /**
  * Ordner-Baum als geflachte Liste (Vororder: Eltern vor Kindern,
  * Geschwister alphabetisch) mit Tiefe und Zählern. Objekt wird mutiert,
- * nie neu zugewiesen (Runes-Export-Regel). `rootCount` ist die Gesamtzahl
- * aller Notizen für den Wurzel-Zähler „Alle Notizen".
+ * nie neu zugewiesen (Runes-Export-Regel). `rootCount` zählt die Notizen
+ * OHNE Ordner (Badge-Regel „was beim Öffnen sichtbar ist").
  */
 export const foldersState = $state<{ list: FolderNode[]; rootCount: number }>({
   list: [],
@@ -197,55 +223,6 @@ export let backend: Backend = memoryBackend();
 
 export function setBackend(b: Backend): void {
   backend = b;
-}
-
-// --- Notizspalten-Einklappung (mobile-layout D4) -----------------------------
-// Wirkt nur im expanded-Layout (Desktop); der Zustand liegt lokal im Browser
-// (Muster: panes.svelte.ts / sidebar.svelte.ts) — er gehört nicht zu den
-// backend-validierten Einstellungen.
-
-const NOTES_COLLAPSED_KEY = "bnotes.notes.collapsed.v1";
-let notesCollapsedLoaded = false;
-
-/** Einmalig aus localStorage lesen; im Browser/SSR/Tests sicher. */
-export function initNotesCollapsed(): void {
-  if (notesCollapsedLoaded || typeof localStorage === "undefined") return;
-  notesCollapsedLoaded = true;
-  try {
-    ui.notesCollapsed = localStorage.getItem(NOTES_COLLAPSED_KEY) === "1";
-  } catch {
-    ui.notesCollapsed = false;
-  }
-}
-
-/** Klappt die Notizspalte ein/aus und speichert den Zustand sofort. */
-export function toggleNotesCollapsed(): void {
-  ui.notesCollapsed = !ui.notesCollapsed;
-  try {
-    localStorage.setItem(NOTES_COLLAPSED_KEY, ui.notesCollapsed ? "1" : "0");
-  } catch {
-    // Speicher blockiert (z. B. privater Modus): Zustand gilt trotzdem.
-  }
-}
-
-/** Zurück auf den Default und Storage leeren (auch für Tests). */
-export function resetNotesCollapsed(): void {
-  ui.notesCollapsed = false;
-  notesCollapsedLoaded = false;
-  try {
-    localStorage.removeItem(NOTES_COLLAPSED_KEY);
-  } catch {
-    // Ohne localStorage (SSR/Tests) ist das Entfernen kein Fehler.
-  }
-}
-
-/**
- * Verwirft nur den In-Memory-Zustand, der Storage bleibt — Tests nutzen
- * das, um einen „Neustart" zu simulieren (Storage lesen, neu init).
- */
-export function unloadNotesCollapsed(): void {
-  ui.notesCollapsed = false;
-  notesCollapsedLoaded = false;
 }
 
 // --- Aktionen --------------------------------------------------------------
@@ -278,10 +255,14 @@ export function setTagManagerOpen(open: boolean): void {
   ui.tagManagerOpen = open;
 }
 
-/** Ordner-Filter umschalten (Spec: note-folders). `null` zeigt alle Notizen
- *  („Alle Notizen“); eine Kennung listet den Ordner und alle Unterordner. */
+/** Ordner-Filter umschalten (Spec: note-folders — Navigate into folders).
+ *  `null` zeigt die Wurzel-Ebene („Alle Notizen": nur notizenlose Notizen
+ *  plus alle Ordner); eine Kennung listet nur die Notizen DIREKT in diesem
+ *  Ordner (Drill-down, keine Unterordner). Die Navigation leert die
+ *  Explorer-Auswahl (Design D2). */
 export async function setActiveFolder(id: string | null): Promise<void> {
   ui.activeFolderId = id;
+  clearSelection();
   await refreshNotes();
 }
 
@@ -324,9 +305,14 @@ export async function renameFolder(
   return folder;
 }
 
-/** Löscht einen Ordner (auch mit Inhalt) und lädt Liste + Baum neu. */
-export async function deleteFolder(id: string): Promise<FolderDeleteResult> {
-  const result = await backend.folders.remove(id);
+/** Löscht einen Ordner und lädt Liste + Baum neu. `deleteContents` =
+ *  „Inhalt auch löschen" (rekursiv, endgültig); sonst rutschen die Notizen
+ *  an die Wurzel und Unterordner eine Ebene hoch. */
+export async function deleteFolder(
+  id: string,
+  deleteContents = false,
+): Promise<FolderDeleteResult> {
+  const result = await backend.folders.remove(id, deleteContents);
   await refreshFolders();
   await refreshNotes();
   return result;
@@ -334,29 +320,74 @@ export async function deleteFolder(id: string): Promise<FolderDeleteResult> {
 
 // --- Ordner-Löschung mit Bestätigung (add-note-folders Task 6.1) -------------
 
-/** Öffnet den Lösch-Bestätigungs-Dialog für den Ordner `id`. */
+/** Öffnet den Lösch-Bestätigungs-Dialog für den Ordner `id`
+ *  (Einzellöschung über das ⋯-Menü). */
 export function requestDeleteFolder(id: string): void {
-  ui.folderDeleteId = id;
+  ui.folderDeleteIds = [id];
+}
+
+/** Öffnet den Lösch-Bestätigungs-Dialog für mehrere Ordner (Action-Bar der
+ *  Mehrfachauswahl, Task 5.1); ersetzt eine vorherige Auswahl. */
+export function requestDeleteFolders(ids: string[]): void {
+  ui.folderDeleteIds = [...ids];
 }
 
 export function cancelDeleteFolder(): void {
-  ui.folderDeleteId = null;
+  ui.folderDeleteIds = [];
 }
 
 /**
- * Löscht den bestätigten Ordner (seine Notizen rutschen in die Wurzel,
- * Unterordner eine Ebene hoch). Gibt false zurück, wenn das Backend ablehnt
- * (Dialog bleibt offen).
+ * Löscht die bestätigten Ordner. Eine ID → `deleteFolder`, mehrere IDs →
+ * atomarer Sammel-Löschlauf (`bulkDeleteFolders`). `deleteContents` =
+ * „Inhalt auch löschen" (rekursiv, endgültig); ohne Angabe gilt „Inhalt
+ * behalten" (Direkt-Notizen rutschen in die Wurzel, Unterordner eine Ebene
+ * hoch). Gibt false zurück, wenn das Backend ablehnt (Dialog bleibt offen).
  */
-export async function confirmDeleteFolder(): Promise<boolean> {
-  const id = ui.folderDeleteId;
-  if (!id) return true;
+export async function confirmDeleteFolder(
+  deleteContents = false,
+): Promise<boolean> {
+  const ids = ui.folderDeleteIds;
+  if (ids.length === 0) return true;
   try {
-    await deleteFolder(id);
+    if (ids.length === 1) {
+      await deleteFolder(ids[0], deleteContents);
+    } else {
+      await bulkDeleteFolders([...ids], deleteContents);
+    }
   } catch {
     return false;
   }
-  ui.folderDeleteId = null;
+  ui.folderDeleteIds = [];
+  // Die Lösch-Aktion beendet die Mehrfachauswahl (Design D8: „nach der
+  // Aktion Auswahl leeren"); bei einer Einzel-Löschung ist das ein No-op.
+  clearSelection();
+  return true;
+}
+
+/** Öffnet den Sammel-Lösch-Dialog für mehrere Notizen (Action-Bar der
+ *  Mehrfachauswahl, Task 5.1); ersetzt eine vorherige Auswahl. */
+export function requestDeleteNotes(ids: string[]): void {
+  ui.noteDeleteIds = [...ids];
+}
+
+export function cancelDeleteNotes(): void {
+  ui.noteDeleteIds = [];
+}
+
+/**
+ * Löscht die bestätigten Notizen in einem atomaren Sammel-Lauf. Gibt false
+ * zurück, wenn das Backend ablehnt (der Dialog bleibt dann offen).
+ */
+export async function confirmDeleteNotes(): Promise<boolean> {
+  const ids = ui.noteDeleteIds;
+  if (ids.length === 0) return true;
+  try {
+    await bulkDeleteNotes([...ids]);
+  } catch {
+    return false;
+  }
+  ui.noteDeleteIds = [];
+  clearSelection();
   return true;
 }
 
@@ -381,6 +412,73 @@ export async function copyNoteToFolder(
   return copy;
 }
 
+// --- Sammel-Aktionen (redesign-note-explorer Task 5) ------------------------
+
+/** Setzt (oder entfernt, `null`) die Farbe eines Ordners und lädt den Baum
+ *  neu (Spec: note-folders — Folder color). */
+export async function setFolderColor(
+  id: string,
+  color: string | null,
+): Promise<Folder> {
+  const folder = await backend.folders.setColor(id, color);
+  await refreshFolders();
+  return folder;
+}
+
+/** Löscht mehrere Ordner (Variante wie bei `deleteFolder`) und lädt Liste
+ *  + Baum neu; alles oder nichts. */
+export async function bulkDeleteFolders(
+  ids: string[],
+  deleteContents: boolean,
+): Promise<FolderDeleteResult> {
+  const result = await backend.folders.bulkRemove(ids, deleteContents);
+  await refreshFolders();
+  await refreshNotes();
+  return result;
+}
+
+/** Verschiebt mehrere Ordner unter einen neuen Parent (`null` = Wurzel)
+ *  und lädt den Baum neu; ein Zyklus-Ziel wird vom Backend abgelehnt. */
+export async function bulkMoveFolders(
+  ids: string[],
+  newParentId: string | null,
+): Promise<void> {
+  await backend.folders.bulkMove(ids, newParentId);
+  await refreshFolders();
+}
+
+/** Verschiebt mehrere Notizen in einen Ordner (`null` = Wurzel) und lädt
+ *  Liste + Baum neu; alles oder nichts. */
+export async function bulkMoveNotes(
+  ids: string[],
+  folderId: string | null,
+): Promise<number> {
+  const changed = await backend.bulkMoveNotes(ids, folderId);
+  await refreshFolders();
+  await refreshNotes();
+  return changed;
+}
+
+/** Kopiert mehrere Notizen in einen Ordner (`null` = Wurzel) und lädt
+ *  Liste + Baum neu; eine Transaktion über alle Kopien. */
+export async function bulkCopyNotes(
+  ids: string[],
+  folderId: string | null,
+): Promise<Note[]> {
+  const copies = await backend.bulkCopyNotes(ids, folderId);
+  await refreshFolders();
+  await refreshNotes();
+  return copies;
+}
+
+/** Löscht mehrere Notizen und lädt Liste + Baum neu; alles oder nichts. */
+export async function bulkDeleteNotes(ids: string[]): Promise<number> {
+  const removed = await backend.bulkDeleteNotes(ids);
+  await refreshFolders();
+  await refreshNotes();
+  return removed;
+}
+
 export async function refreshNotes(): Promise<void> {
   const query = ui.searchQuery.trim() || null;
   try {
@@ -390,7 +488,9 @@ export async function refreshNotes(): Promise<void> {
       ...(await backend.listNotes({
         query,
         tag: ui.activeTagId,
-        folder: ui.activeFolderId,
+        // Suche über alle Ordner (flach, Spec: note-folders — Suche); nur
+        // ohne Query gilt der Ordner-Filter (Direkt-Notizen des Ordners).
+        folder: query ? null : ui.activeFolderId,
       })),
     );
     ui.notesLoaded = true;
@@ -878,6 +978,8 @@ function memoryBackend(): Backend {
     id: string;
     name: string;
     parentId: string | null;
+    /** Ordner-Farbe (`#rrggbb`) oder null (Spiegel von Rust). */
+    color: string | null;
   }
   const folders = new Map<string, MemFolder>();
   const now = () => new Date().toISOString();
@@ -954,6 +1056,17 @@ function memoryBackend(): Backend {
       }
     }
   };
+  // Spiegel der Rust-Validierung (folders.rs): #rrggbb (genau 7 Zeichen,
+  // # vorangestellt, Rest ASCII-Hex); null = Farbe entfernen.
+  const validateColor = (color: string): void => {
+    if (
+      color.length !== 7 ||
+      color[0] !== "#" ||
+      !/^#[0-9a-fA-F]{6}$/.test(color)
+    ) {
+      throw new Error("Ungültige Farbe: erwartet #rrggbb.");
+    }
+  };
   /** Notizen direkt in einem Ordner. */
   const notesInFolder = (folderId: string): Note[] =>
     [...store.values()].filter((n) => n.folderId === folderId);
@@ -966,6 +1079,22 @@ function memoryBackend(): Backend {
   const folderTotal = (folderId: string): number =>
     notesInFolder(folderId).length +
     childrenOf(folderId).reduce((sum, c) => sum + folderTotal(c.id), 0);
+  /** Alle Ordner-Kennungen eines Subtrees (selbst + alle Nachfahren) —
+   *  Spiegel von `collect_subtree_ids` in Rust. */
+  const collectSubtreeIds = (rootIds: string[]): Set<string> => {
+    const ids = new Set<string>(rootIds);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const f of folders.values()) {
+        if (f.parentId !== null && ids.has(f.parentId) && !ids.has(f.id)) {
+          ids.add(f.id);
+          grew = true;
+        }
+      }
+    }
+    return ids;
+  };
   /** Geflachter Baum (Vororder) mit Tiefe und Zählern — Spiegel von
    *  `folder_tree` in Rust. */
   const buildFolderTree = (): FolderNode[] => {
@@ -979,6 +1108,7 @@ function memoryBackend(): Backend {
           depth,
           noteCount: notesInFolder(f.id).length,
           totalCount: folderTotal(f.id),
+          color: f.color,
         });
         walk(f.id, depth + 1);
       }
@@ -991,20 +1121,10 @@ function memoryBackend(): Backend {
     async listNotes({ query, tag, folder }) {
       let rows = [...store.values()];
       if (folder) {
-        // Ordner + alle Unterordner (rekursiv), wie der Rust-CTE-Filter.
+        // Direkter Filter (Explorer Drill-down): nur Notizen DIREKT im
+        // Ordner, keine Unterordner (Spiegel von Rust, Spec: note-folders).
         if (!folders.has(folder)) throw new Error(`Ordner ${folder} nicht gefunden`);
-        const ids = new Set<string>([folder]);
-        let grew = true;
-        while (grew) {
-          grew = false;
-          for (const f of folders.values()) {
-            if (f.parentId !== null && ids.has(f.parentId) && !ids.has(f.id)) {
-              ids.add(f.id);
-              grew = true;
-            }
-          }
-        }
-        rows = rows.filter((n) => n.folderId !== null && ids.has(n.folderId));
+        rows = rows.filter((n) => n.folderId === folder);
       }
       if (tag) rows = rows.filter((n) => n.tags.some((t) => t.id === tag));
       if (query) {
@@ -1130,6 +1250,51 @@ function memoryBackend(): Backend {
       store.set(id, copy);
       return copy;
     },
+    async bulkMoveNotes(ids, folderId) {
+      // Alles oder nichts: erst alle Notizen prüfen, dann ändern.
+      for (const id of ids) {
+        if (!store.has(id)) throw new Error(`Eintrag nicht gefunden: ${id}`);
+      }
+      ensureFolderParent(folderId);
+      for (const id of ids) {
+        store.get(id)!.folderId = folderId;
+      }
+      return ids.length;
+    },
+    async bulkCopyNotes(ids, folderId) {
+      // Alles oder nichts: erst alle prüfen, dann alle Kopien anlegen.
+      for (const id of ids) {
+        if (!store.has(id)) throw new Error(`Eintrag nicht gefunden: ${id}`);
+      }
+      ensureFolderParent(folderId);
+      const copies: Note[] = [];
+      for (const id of ids) {
+        const src = store.get(id)!;
+        const newId = `mem-${++seq}`;
+        const copy: Note = {
+          id: newId,
+          title: src.title,
+          bodyJson: src.bodyJson,
+          bodyText: src.bodyText,
+          sourceKind: src.sourceKind,
+          folderId,
+          createdAt: now(),
+          updatedAt: now(),
+          tags: src.tags.map((t) => ({ ...t })),
+        };
+        store.set(newId, copy);
+        copies.push(copy);
+      }
+      return copies;
+    },
+    async bulkDeleteNotes(ids) {
+      // Alles oder nichts: erst alle prüfen, dann löschen.
+      for (const id of ids) {
+        if (!store.has(id)) throw new Error(`Eintrag nicht gefunden: ${id}`);
+      }
+      for (const id of ids) store.delete(id);
+      return ids.length;
+    },
     async tagCounts(query) {
       const counts: Record<string, number> = {};
       let rows = [...store.values()];
@@ -1158,8 +1323,10 @@ function memoryBackend(): Backend {
       async list() {
         return {
           nodes: buildFolderTree(),
-          // „Alle Notizen“ zählt ALLE Notizen, auch die ohne Ordner.
-          rootCount: store.size,
+          // „Alle Notizen" zählt nur Notizen OHNE Ordner (Badge-Regel: was
+          // beim Öffnen des Explorers auf der Wurzel-Ebene sichtbar ist).
+          rootCount: [...store.values()].filter((n) => n.folderId === null)
+            .length,
         };
       },
       async create(name, parentId) {
@@ -1168,8 +1335,8 @@ function memoryBackend(): Backend {
         ensureFolderParent(pid);
         ensureFolderNameFree(trimmed, pid, null);
         const id = `folder-${++folderSeq}`;
-        folders.set(id, { id, name: trimmed, parentId: pid });
-        return { id, name: trimmed, parentId: pid };
+        folders.set(id, { id, name: trimmed, parentId: pid, color: null });
+        return { id, name: trimmed, parentId: pid, color: null };
       },
       async rename(id, name) {
         const f = folders.get(id);
@@ -1177,13 +1344,43 @@ function memoryBackend(): Backend {
         const trimmed = validateFolderName(name);
         ensureFolderNameFree(trimmed, f.parentId, id);
         f.name = trimmed;
-        return { id: f.id, name: f.name, parentId: f.parentId };
+        return { id: f.id, name: f.name, parentId: f.parentId, color: f.color };
       },
-      async remove(id) {
+      async setColor(id, color) {
         const f = folders.get(id);
         if (!f) throw new Error(`Ordner ${id} nicht gefunden`);
+        if (color !== null) validateColor(color);
+        f.color = color;
+        return { id: f.id, name: f.name, parentId: f.parentId, color: f.color };
+      },
+      async remove(id, deleteContents) {
+        const f = folders.get(id);
+        if (!f) throw new Error(`Ordner ${id} nicht gefunden`);
+        if (deleteContents) {
+          // „Inhalt auch löschen": Subtree (Ordner + Unterordner + alle
+          // Notizen daraus) rekursiv und endgültig entfernen.
+          const direct = notesInFolder(id).length;
+          const subtree = collectSubtreeIds([id]);
+          let deletedNotes = 0;
+          for (const fid of subtree) {
+            deletedNotes += notesInFolder(fid).length;
+          }
+          for (const n of [...store.values()]) {
+            if (n.folderId !== null && subtree.has(n.folderId)) {
+              store.delete(n.id);
+            }
+          }
+          for (const fid of subtree) folders.delete(fid);
+          return {
+            movedNotes: 0,
+            subfolderNotes: deletedNotes - direct,
+            liftedFolders: 0,
+            deletedNotes,
+          };
+        }
+        // „Inhalt behalten": Notizen an die Wurzel, direkte Unterordner
+        // eine Ebene hoch (Spiegel von `delete_folder_keep`).
         const movedNotes = notesInFolder(id).length;
-        // Notizen in Unterordnern rekursiv mitzählen (Warntext).
         let subfolderNotes = 0;
         const collect = (fid: string): void => {
           for (const child of childrenOf(fid)) {
@@ -1193,13 +1390,99 @@ function memoryBackend(): Backend {
         };
         collect(id);
         const liftedFolders = childrenOf(id).length;
-        // Notizen an die Wurzel, direkte Unterordner eine Ebene hoch.
         for (const n of notesInFolder(id)) n.folderId = null;
         for (const child of folders.values()) {
           if (child.parentId === id) child.parentId = f.parentId;
         }
         folders.delete(id);
-        return { movedNotes, subfolderNotes, liftedFolders };
+        return { movedNotes, subfolderNotes, liftedFolders, deletedNotes: 0 };
+      },
+      async bulkRemove(ids, deleteContents) {
+        if (ids.length === 0) {
+          return { movedNotes: 0, subfolderNotes: 0, liftedFolders: 0, deletedNotes: 0 };
+        }
+        // Alles oder nichts: alle Ordner müssen existieren.
+        for (const id of ids) {
+          if (!folders.has(id)) throw new Error(`Ordner ${id} nicht gefunden`);
+        }
+        if (deleteContents) {
+          // Vereinigter Subtree über alle gewählten Ordner (Überlappungen
+          // zusammengelegt, nicht doppelt gezählt).
+          const subtree = collectSubtreeIds(ids);
+          let direct = 0;
+          for (const id of ids) direct += notesInFolder(id).length;
+          let subtreeTotal = 0;
+          for (const fid of subtree) subtreeTotal += notesInFolder(fid).length;
+          for (const n of [...store.values()]) {
+            if (n.folderId !== null && subtree.has(n.folderId)) {
+              store.delete(n.id);
+            }
+          }
+          for (const fid of subtree) folders.delete(fid);
+          return {
+            movedNotes: 0,
+            subfolderNotes: subtreeTotal - direct,
+            liftedFolders: 0,
+            deletedNotes: subtreeTotal,
+          };
+        }
+        // „Inhalt behalten": Blätter zuerst, damit überlappende Auswahl
+        // (Ordner + Unterordner) angehobene Unterordner nicht doppelt zählt.
+        const remaining = new Set(ids);
+        let moved = 0;
+        let sub = 0;
+        let lifted = 0;
+        while (remaining.size > 0) {
+          const leaves = [...remaining].filter(
+            (id) =>
+              ![...folders.values()].some(
+                (c) => c.parentId === id && remaining.has(c.id),
+              ),
+          );
+          if (leaves.length === 0) {
+            throw new Error("Ordner-Löschen abgebrochen: Unerwartete Ordner-Struktur.");
+          }
+          for (const leaf of leaves) {
+            const r = await this.remove(leaf, false);
+            moved += r.movedNotes;
+            sub += r.subfolderNotes;
+            lifted += r.liftedFolders;
+            remaining.delete(leaf);
+          }
+        }
+        return { movedNotes: moved, subfolderNotes: sub, liftedFolders: lifted, deletedNotes: 0 };
+      },
+      async bulkMove(ids, newParentId) {
+        if (ids.length === 0) return;
+        ensureFolderParent(newParentId);
+        for (const id of ids) {
+          if (!folders.has(id)) throw new Error(`Ordner ${id} nicht gefunden`);
+        }
+        // Zyklus-Check (Spiegel von Rust `move_folders`): vom Ziel die
+        // Vorfahren-Kette hochwandern; trifft sie einen der gezogenen
+        // Ordner (oder das Ziel selbst), würde einer unter seinen eigenen
+        // Nachkommen landen → ablehnen, ohne Änderung.
+        if (newParentId !== null) {
+          const chosen = new Set(ids);
+          let cursor: string | null = newParentId;
+          let steps = 0;
+          while (cursor !== null) {
+            steps += 1;
+            if (steps > 10_000) {
+              throw new Error("Verschieben abgebrochen: Unerwartete Ordner-Struktur.");
+            }
+            if (chosen.has(cursor)) {
+              throw new Error(
+                `Verschieben abgelehnt: Ordner „${cursor}“ kann nicht unter einen eigenen Unterordner verschoben werden.`,
+              );
+            }
+            const f = folders.get(cursor);
+            cursor = f ? f.parentId : null;
+          }
+        }
+        for (const id of ids) {
+          folders.get(id)!.parentId = newParentId;
+        }
       },
     },
     async resetAll(_includeBible) {
