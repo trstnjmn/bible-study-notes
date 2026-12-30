@@ -446,13 +446,15 @@ describe("Einfüge-Knopf links + Akzent auf Mobil (mobile-polish-einschub 4.2)",
 
   it("Label bleibt in allen Breiten:Phone zeigt Kurzlabel, Desktop Langform", () => {
     // Markup führt beide Label-Spans (kein Icon-only); die kompakte
-    // Variante blendet die Langform aus und zeigt „Bibelstelle“.
+    // Variante blendet die Langform aus und zeigt „Bibelstelle
+    // hinzufügen“ (Nutzer-Feedback Dez 2026: klareres Label als
+    // nacktes „Bibelstelle“).
     const src = readFileSync(
       resolve(process.cwd(), "src/components/RichTextEditor.svelte"),
       "utf-8",
     );
     expect(src).toContain("insert-label-full\">Bibelstelle einfügen");
-    expect(src).toContain("insert-label-short\">Bibelstelle");
+    expect(src).toContain("insert-label-short\">Bibelstelle hinzufügen");
     expect(src).toContain(".editor-root.compact .insert-label-full");
     expect(src).toContain(".editor-root.compact .insert-label-short");
     // Kurzlabel ist standardmäßig versteckt, in compact sichtbar.
@@ -460,6 +462,71 @@ describe("Einfüge-Knopf links + Akzent auf Mobil (mobile-polish-einschub 4.2)",
     expect(src).toMatch(
       /\.editor-root\.compact \.insert-label-short \{\s*display: inline;\s*\}/,
     );
+  });
+});
+
+describe("Straffere Leiste + Kategorie-Zeile (Nutzer-Feedback Dez 2026)", () => {
+  /**
+   * jsdom rechnet keine Layout-Werte aus; wie in AppShell.test.ts prüft
+   * die Quelle die relevanten Deklarationen (etabliertes Muster).
+   */
+  it("Phone-Toolbar: links ohne Insets-Kompromiss, straffere Höhen", () => {
+    const editorCss = readFileSync(resolve(process.cwd(), "src/editor.css"), "utf-8");
+    const bar = editorCss.match(/\.editor-root\.compact \.editor-toolbar \{([^}]*)\}/);
+    expect(bar).toBeTruthy();
+    // Links bündig (kein linkes Inset), rechts bleibt der 10px-Atem.
+    expect(bar![1]).toContain("padding: 0 10px 0 0");
+    expect(bar![1]).toContain("min-height: 42px");
+    const insert = editorCss.match(/\.editor-root\.compact \.insert-bible \{([^}]*)\}/);
+    expect(insert).toBeTruthy();
+    // Akzent-Knopf weniger hoch als die Icon-Knopf-Zeile (34px).
+    expect(insert![1]).toContain("min-height: 30px");
+  });
+
+  it("Kategorie-Zeile: kompaktere Chips auf Mobil (weniger vertikales Padding)", async () => {
+    const id = await seedNote("Stelle", "Inhalt");
+    selectNote(id);
+    render(NoteEditorPane, { props: { compact: true } });
+    await waitForBodyText("Inhalt");
+    const paneCss = readFileSync(
+      resolve(process.cwd(), "src/components/NoteEditorPane.svelte"),
+      "utf-8",
+    );
+    // Die Mobil-Regel verkleinert die Chips von 44px auf 34px. Sie steht
+    // im letzten 1023px-Block der Datei (direkt nach den Chip-Basisregeln);
+    // frühere Blöcke derselben Breakpoint tragen keine `.tag-pick`-Regeln.
+    const mediaAt = paneCss.lastIndexOf("@media (max-width: 1023px)");
+    expect(mediaAt).toBeGreaterThan(-1);
+    const chipBlock = paneCss.slice(mediaAt, mediaAt + 500);
+    expect(chipBlock).toMatch(/\.tag-pick \{\s*min-height: 34px;/);
+    expect(chipBlock).toMatch(/\.tag-pick-add \{\s*width: 34px;/);
+    // Basisregel (Desktop) bleibt bei 28px.
+    expect(paneCss).toMatch(/\.tag-pick \{\s*min-height: 28px;/);
+  });
+
+  it("Kompakt-Header: Reihenfolge Datum → Kategorien → Titel, Rhythmus-Korrektur", async () => {
+    const id = await seedNote("Stelle", "Inhalt");
+    selectNote(id);
+    render(NoteEditorPane, { props: { compact: true } });
+    await waitForBodyText("Inhalt");
+    const src = readFileSync(
+      resolve(process.cwd(), "src/components/NoteEditorPane.svelte"),
+      "utf-8",
+    );
+    // Die Reihenfolge sitzt im Markup: in der compact-Sektion steht die
+    // Datum-Zeile (`note-meta compact-meta`) vor der Kategorien-Zeile
+    // (`{@render noteTagsRow()}`), die vor dem Titel-Editor kommt.
+    const metaAt = src.indexOf("note-meta compact-meta");
+    expect(metaAt).toBeGreaterThan(-1);
+    const tagsAt = src.indexOf("{@render noteTagsRow()}", metaAt);
+    expect(tagsAt).toBeGreaterThan(metaAt);
+    const editorAt = src.indexOf("RichTextEditor", tagsAt);
+    expect(editorAt).toBeGreaterThan(tagsAt);
+    // Rhythmus-Korrektur: Die Tag-Zeile direkt unter dem Datum zieht
+    // sich enger an (negativer Margin gegen .note-meta).
+    expect(src).toMatch(/\.note-meta \+ \.note-tags \{\s*margin-top: -8px;\s*\}/);
+    // Kompakt-Override: Abstand Kategorien → Titel halb so hoch wie Desktop.
+    expect(src).toMatch(/\.editor-pane\.compact \.note-tags \{\s*margin: 0 0 6px;\s*\}/);
   });
 });
 

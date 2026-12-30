@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
+import { TextSelection } from "prosemirror-state";
 import RichTextEditor from "./RichTextEditor.svelte";
 import { resetSettings, setSetting } from "../lib/settings.svelte";
 import type { DocJSON } from "../lib/richtext";
@@ -21,6 +22,42 @@ const platformState = vi.hoisted(() => ({
 vi.mock("../lib/platform.svelte", () => ({
   platform: () => platformState.kind,
 }));
+
+/**
+ * Editor-Instanz mitschneiden: jsdom kennt keine echte Tastatureingabe,
+ * und der Trigger-Check läuft ausschließlich über den Dispatch-Hook des
+ * Editors. Die Test-Subklasse zeichnet die gemountete Instanz auf, damit
+ * die Tests Transaktionen (`insertText` am Dokumentende) genau so
+ * abschicken können wie ein echter Tastenschlag.
+ */
+const pmCapture = vi.hoisted(() => ({
+  view: null as import("prosemirror-view").EditorView | null,
+}));
+
+vi.mock("prosemirror-view", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("prosemirror-view")>();
+  return {
+    ...actual,
+    EditorView: class extends actual.EditorView {
+      constructor(
+        place: ConstructorParameters<typeof actual.EditorView>[0],
+        props: ConstructorParameters<typeof actual.EditorView>[1],
+      ) {
+        super(place, props);
+        pmCapture.view = this;
+      }
+    },
+  };
+});
+
+/** Simulierter Tipp: Text per Transaktion am Dokumentende einfügen. */
+function typeAtEnd(text: string): void {
+  const view = pmCapture.view;
+  if (!view) throw new Error("Editor-View nicht eingefangen");
+  const tr = view.state.tr.setSelection(TextSelection.atEnd(view.state.doc));
+  tr.insertText(text);
+  view.dispatch(tr);
+}
 
 function docWithText(text: string): DocJSON {
   return {
@@ -66,6 +103,89 @@ describe("Werkzeugleiste: Einfügen-Icon (Task 4.3)", () => {
     );
     expect(paths).toContain("M12 5v14M5 12h14");
     expect(btn.textContent).toContain("Bibelstelle einfügen");
+  });
+});
+
+describe("Tipp-Blase statt Direkt-Picker (Nutzer-Entscheidung Dez 2026)", () => {
+  /**
+   * Buchname getippt → kleine Blase über dem Wort (kein Direkt-Picker);
+   * ihr Knopf öffnet den Picker an der getippten Spanne. Ungültig
+   * weitertippen oder Escape lässt die Blase von selbst verschwinden.
+   */
+  beforeEach(() => {
+    pmCapture.view = null;
+  });
+
+  it("Beim Tippen eines Buchnamens erscheint die Blase, nicht der Picker", async () => {
+    render(RichTextEditor, { props: { value: docWithText("Vergleiche") } });
+    await waitMounted();
+    typeAtEnd(" Joh");
+    await vi.waitFor(() => expect(screen.getByTestId("ref-bubble")).toBeTruthy());
+    expect(screen.queryByTestId("ref-picker")).toBeNull();
+    // Der Pfeil sitzt auf der Wortmitte (--tail-x aus bubbleStyle) statt
+    // starr rechts an der Blase (Nutzer-Feedback Dez 2026).
+    expect(
+      screen.getByTestId("ref-bubble").getAttribute("style") ?? "",
+    ).toContain("--tail-x");
+    const btn = screen.getByTestId("ref-bubble-insert");
+    expect(btn.textContent).toContain("Bibelstelle hinzufügen");
+    // Plus-Glyphe wie der Toolbar-Knopf.
+    const paths = Array.from(btn.querySelectorAll("svg path")).map((p) =>
+      p.getAttribute("d"),
+    );
+    expect(paths).toContain("M12 5v14M5 12h14");
+  });
+
+  it("Der Blasen-Knopf öffnet den Picker mit der getippten Abfrage", async () => {
+    render(RichTextEditor, { props: { value: docWithText("Vergleiche") } });
+    await waitMounted();
+    typeAtEnd(" Joh");
+    await vi.waitFor(() => expect(screen.getByTestId("ref-bubble")).toBeTruthy());
+    await fireEvent.click(screen.getByTestId("ref-bubble-insert"));
+    expect(screen.queryByTestId("ref-bubble")).toBeNull();
+    expect(screen.getByTestId("ref-picker")).toBeTruthy();
+    // Abfrage „Joh“ filtert die Buchliste: nur die Johannes-Familie bleibt.
+    await vi.waitFor(() =>
+      expect(screen.queryByTestId("picker-book-19")).toBeNull(),
+    );
+    expect(screen.getByTestId("picker-book-43")).toBeTruthy();
+  });
+
+  it("Weitertippen auf ein ungültiges Token lässt die Blase von selbst verschwinden", async () => {
+    render(RichTextEditor, { props: { value: docWithText("Vergleiche") } });
+    await waitMounted();
+    typeAtEnd(" Joh");
+    await vi.waitFor(() => expect(screen.getByTestId("ref-bubble")).toBeTruthy());
+    typeAtEnd("x"); // „Johx“ — kein Büchername beginnt so.
+    await vi.waitFor(() => expect(screen.queryByTestId("ref-bubble")).toBeNull());
+    expect(screen.queryByTestId("ref-picker")).toBeNull();
+  });
+
+  it("Escape lässt die Blase verschwinden; das Token kommt nicht wieder", async () => {
+    render(RichTextEditor, { props: { value: docWithText("Vergleiche") } });
+    await waitMounted();
+    typeAtEnd(" Joh");
+    await vi.waitFor(() => expect(screen.getByTestId("ref-bubble")).toBeTruthy());
+    // Der Editor lauscht Escape auf `document` (nicht auf `window`).
+    await fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByTestId("ref-bubble")).toBeNull();
+    // Leer-Transaktion: Trigger-Check läuft erneut — das Weggedrückte
+    // („Joh“) bleibt wirksam, die Blase schlägt nicht wieder an.
+    const view = pmCapture.view;
+    if (!view) throw new Error("Editor-View nicht eingefangen");
+    view.dispatch(view.state.tr.insertText(""));
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(screen.queryByTestId("ref-bubble")).toBeNull();
+  });
+
+  it("Ein fremdes Wort löst keine Blase aus", async () => {
+    render(RichTextEditor, { props: { value: docWithText("Gedanke") } });
+    await waitMounted();
+    typeAtEnd(" Hallo");
+    // Deutlich über die 150-ms-Debounce hinaus warten: nichts darf erscheinen.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(screen.queryByTestId("ref-bubble")).toBeNull();
+    expect(screen.queryByTestId("ref-picker")).toBeNull();
   });
 });
 

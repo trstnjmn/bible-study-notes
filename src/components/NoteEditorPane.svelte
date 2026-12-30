@@ -637,7 +637,10 @@
   }
   .note-title.phone-title {
     font-size: 1.25rem;
-    margin-top: 2px;
+    /* Abstand zur Werkzeugleiste (Nutzer-Feedback Dez 2026): ohne
+       Unterrand berührt der Fokus-Ring (2px Outline + 2px Offset) die
+       Leiste und wirkt wie eine Überlappung — 8px geben ihm Luft. */
+    margin: 2px 0 8px;
   }
   /* Meta-Zeile (Mockup common.css `.note-meta`): Pill, Datum, Speicher-Status. */
   .note-meta {
@@ -662,6 +665,12 @@
     flex-wrap: wrap;
     gap: 6px;
     margin: 0 0 12px;
+  }
+  /* Kompakter Header (Nutzer-Feedback Dez 2026): Datum → Kategorien →
+     Titel enger rücken — der Abstand Kategorien → Titel bleibt halb so
+     hoch wie auf dem Desktop (12px → 6px). */
+  .editor-pane.compact .note-tags {
+    margin: 0 0 6px;
   }
   .tags-hint {
     font-size: 0.75rem;
@@ -699,12 +708,15 @@
     color: var(--accent-dark);
   }
   @media (max-width: 1023px) {
+    /* Nutzer-Feedback Dez 2026: die Kategorie-Zeile soll weniger
+       Vertikalraum kosten — 34px statt der 44px Touch-Maximalgröße
+       (ausreichendes Tap-Ziel, Pillen-Optik bleibt). */
     .tag-pick {
-      min-height: 44px;
+      min-height: 34px;
       font-size: 0.78125rem;
     }
     .tag-pick-add {
-      width: 44px;
+      width: 34px;
       font-size: 1.0625rem;
     }
   }

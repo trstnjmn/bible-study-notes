@@ -248,10 +248,12 @@
 }
 /* Phone-Variante (mobile-polish-einschub 4.1, Design Decision 5): volle
    Leiste oben im Editor-Pane — vergrößerte Touch-Ziele, Abschlusskante
-   unten; der Einfüge-Knopf bleibt der Akzent-Button (4.2: vor „Fett"). */
+   unten; der Einfüge-Knopf bleibt der Akzent-Button (4.2: vor „Fett").
+   Nutzer-Feedback Dez 2026: links ohne zusätzliches toolbar-Inset
+   (Knopf bündig mit Titel/Text) und strafferer Höhe. */
 .editor-root.compact .editor-toolbar {
-  min-height: 46px;
-  padding: 0 10px;
+  min-height: 42px;
+  padding: 0 10px 0 0;
   background: var(--panel);
   border: 0;
   border-bottom: 1px solid var(--line);
@@ -271,7 +273,9 @@
   background: var(--accent);
   color: var(--on-accent);
   border-radius: 10px;
-  min-height: 34px;
+  /* Strafferer Fußabdruck als die Icon-Knopf-Zeile (34px), damit der
+     Akzent-Knopf besser in die Leiste passt (Nutzer-Feedback Dez 2026). */
+  min-height: 30px;
   padding: 0 11px;
   box-shadow: var(--accent-shadow);
   font-size: 0.78125rem;

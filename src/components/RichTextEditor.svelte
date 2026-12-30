@@ -182,6 +182,21 @@
     x: number;
     y: number;
   } | null>(null);
+  /** Tipp-Blase (Nutzer-Feedback Dez 2026): beim Tippen eines Buchnamens
+   *  erscheint keine Direkt-Auswahl mehr, sondern eine kleine Blase über
+   *  dem getippten Wort mit Einfüge-Knopf. Tastatur bleibt offen; ungültig
+   *  weitertippt lässt sie von selbst wieder verschwinden. */
+  let bubble = $state<{
+    query: string;
+    trigger: { from: number; to: number };
+    x: number;
+    /** Zeilenunterkante — Picker-Verankerung, wenn die Blase öffnet. */
+    y: number;
+    /** Zeilenoberkante — die Blase sitzt darüber (translateY(-100%)). */
+    top: number;
+    /** Wortmitte (Viewport-x) — der Pfeil zeigt darauf (Nutzer-Feedback). */
+    wordCenter: number;
+  } | null>(null);
   /** Zuletzt weggedrücktes Trigger-Token — verhindert sofortiges Wiederauf-
    * gehen beim Weiter-/Rückertippen desselben Tokens. */
   let dismissedToken = "";
@@ -435,6 +450,8 @@
     // Dedup in emitChange spätere Meta-Trs als „unverändert".
     lastEmitted = canonical;
     closePicker();
+    // Blase hängt sonst am alten Wort (State-neuer Aufbau versetzt Spans).
+    closeBubble();
     suggestion = null;
     refreshActive();
   }
@@ -640,17 +657,39 @@
     if (picker) picker = null;
   }
 
-  function caretCoords(pos: number): { x: number; y: number } {
+  function closeBubble(): void {
+    if (bubble) bubble = null;
+  }
+
+  /** Cursor-Koordinaten: `y` = Zeilenunterkante (Picker-Verankerung),
+   *  `top` = Zeilenoberkante (Blasen-Verankerung über dem Wort). */
+  function caretCoords(pos: number): { x: number; y: number; top: number } {
     if (view) {
       try {
         const rect = view.coordsAtPos(pos);
-        if (rect) return { x: rect.left, y: rect.bottom };
+        if (rect) return { x: rect.left, y: rect.bottom, top: rect.top };
       } catch {
         // jsdom u. E. ohne Layout — Fallback unten.
       }
     }
     const r = mountEl?.getBoundingClientRect();
-    return { x: (r?.left ?? 0) + 40, y: (r?.top ?? 0) + 80 };
+    const y = (r?.top ?? 0) + 80;
+    return { x: (r?.left ?? 0) + 40, y, top: y };
+  }
+
+  /** Viewport-x der Wortmitte (von Wortanfang bis Cursor-Hinterkante) für
+   *  den Blasen-Pfeil; ohne Layout (jsdom u. E.) null — die Blase fällt
+   *  dann auf die Cursor-Verankerung zurück. */
+  function wordCenterAt(from: number, to: number): number | null {
+    if (!view) return null;
+    try {
+      const a = view.coordsAtPos(from);
+      const b = view.coordsAtPos(to);
+      if (a && b) return (a.left + b.left) / 2;
+    } catch {
+      // kein Layout — siehe caretCoords.
+    }
+    return null;
   }
 
   function scheduleTriggerCheck(): void {
@@ -664,6 +703,7 @@
     const sel = st.selection;
     if (!sel.empty) {
       closePicker();
+      closeBubble();
       return;
     }
     const pos = sel.from;
@@ -674,18 +714,21 @@
     const trig = detectTrigger(before, settings.suggestionTriggerLength);
     if (!trig) {
       closePicker();
+      closeBubble();
       return;
     }
     const token = trig.token;
     const matches = booksByPrefix(token, 30);
     if (matches.length === 0) {
-      picker = null;
+      closePicker();
+      closeBubble();
       return;
     }
     // Weggedrückt gilt nur für das genaue Token; ändert sich das Token
     // (Weitippen/Rücktippen auf einen neuen Stand), hebt der Reset auf.
     if (token === dismissedToken) {
-      picker = null;
+      closePicker();
+      closeBubble();
       return;
     }
     if (dismissedToken !== "") dismissedToken = "";
@@ -697,8 +740,19 @@
       picker = { query: token, trigger, x: picker.x, y: picker.y };
       return;
     }
+    // Blase statt Direkt-Picker (Nutzer-Entscheidung Dez 2026): beim Tippen
+    // eines Buchnamens erscheint eine kleine Blase über dem Wort; der Picker
+    // öffnet erst über ihren Knopf. Kein Fokus-Diebstahl — die Tastatur
+    // bleibt offen, ungültig weitertippen lässt sie von selbst verschwinden.
     const coords = caretCoords(pos);
-    picker = { query: token, trigger, x: coords.x, y: coords.y };
+    bubble = {
+      query: token,
+      trigger,
+      x: coords.x,
+      y: coords.y,
+      top: coords.top,
+      wordCenter: wordCenterAt(trigger.from, trigger.to) ?? coords.x,
+    };
   }
 
   async function onPickerInsert(sel: PickerSelection): Promise<void> {
@@ -735,8 +789,48 @@
     const pos = view.state.selection.from;
     const coords = caretCoords(pos);
     dismissedToken = "";
+    closeBubble();
     picker = { query: "", trigger: null, x: coords.x, y: coords.y };
   }
+
+  /** Blasen-Knopf: öffnet den Picker an der getippten Spanne. Der Knopf
+   *  nimmt dem Tap den Fokuswechsel (`pointerdown`-PreventDefault im
+   *  Markup) — die Tastatur bleibt offen, bis der Picker-Filter übernimmt. */
+  function openBubblePicker(): void {
+    if (!bubble) return;
+    const { query, trigger, x, y } = bubble;
+    bubble = null;
+    picker = { query, trigger, x, y };
+  }
+
+  /** Blasen-Breite gemessen — Viewport-Clamping und Pfeil-Position brauchen
+   *  die echte Breite (jsdom/Fallback: 200). */
+  let bubbleEl: HTMLDivElement | undefined = $state(undefined);
+  let bubbleW = $state(0);
+  $effect(() => {
+    if (bubble && bubbleEl) bubbleW = bubbleEl.offsetWidth;
+  });
+
+  // Blasen-Position (Nutzer-Feedback Dez 2026): linke Kante im Viewport
+  // halten und den Pfeil (--tail-x) auf die Wortmitte setzen. Vorher wurde
+  // die rechte Kante an den Cursor geankert und per Clamping weit nach
+  // rechts geschoben — bei Words am Zeilenanfang zeigte der starre Pfeil
+  // dann rechts vom Wort in den Leerraum.
+  const bubbleStyle = $derived.by(() => {
+    if (!bubble) return "";
+    const bw = bubbleW > 0 ? bubbleW : 200;
+    const vw = Math.max(window.innerWidth, 8);
+    const left = Math.min(
+      Math.max(bubble.wordCenter - 48, 8),
+      Math.max(8, vw - 8 - bw),
+    );
+    const tail = Math.min(
+      Math.max(bubble.wordCenter - left, 14),
+      Math.max(14, bw - 14),
+    );
+    const top = Math.max(bubble.top - 6, 44);
+    return `left:${left}px;top:${top}px;--tail-x:${tail}px;`;
+  });
 
   // --- Inline-Referenz-Klick (Task 7.6) --------------------------------------
 
@@ -873,6 +967,10 @@
       // Auch am Cursor (leere Selektion) den Werkzeugleisten-Status melden —
       // z. B. damit die Farb-/Größen-Anzeige mitläuft (Task 4.2).
       refreshActive();
+      // Blase: Wanderte der Cursor (Tap/Pfeiltasten) ohne Textänderung,
+      // wird der Trigger neu geprüft — sonst hängte sie am alten Wort,
+      // bis die nächste Taste kommt.
+      if (bubble) scheduleTriggerCheck();
       return;
     }
     const range = sel.getRangeAt(0);
@@ -965,6 +1063,13 @@
       hideSelBar();
       // Offenes Style-/Link-Popover (Task 4.2) ebenfalls schließen.
       pop = null;
+      // Blase: Escape dismissed sie und merkt sich das Token (wie der
+      // Picker — sonst würde sie beim nächsten Tastendruck sofort
+      // wiederkommen).
+      if (bubble) {
+        dismissedToken = bubble.query;
+        closeBubble();
+      }
       // Den Picker schließt dessen eigener Fenster-Handler (und merkt sich
       // dort das weggedrückte Token) — hier nicht doppelt schließen.
     } else {
@@ -1302,7 +1407,7 @@
     >
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
       <span class="insert-label insert-label-full">Bibelstelle einfügen</span>
-      <span class="insert-label insert-label-short">Bibelstelle</span>
+      <span class="insert-label insert-label-short">Bibelstelle hinzufügen</span>
     </button>
   </div>
   {#if pop}
@@ -1444,6 +1549,29 @@
   ></div>
 </div>
 
+{#if bubble}
+  <!-- Tipp-Blase (Nutzer-Feedback Dez 2026): statt des Direkt-Pickers ein
+       kleiner Knopf über dem getippten Wort. `pointerdown` nimmt dem Tap
+       den Fokuswechsel — die Tastatur bleibt offen, solange die Blase
+       sichtbar ist. -->
+  <div
+    class="ref-bubble"
+    style={bubbleStyle}
+    bind:this={bubbleEl}
+    data-testid="ref-bubble"
+  >
+    <button
+      type="button"
+      data-testid="ref-bubble-insert"
+      onpointerdown={(e) => e.preventDefault()}
+      onclick={openBubblePicker}
+    >
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+      Bibelstelle hinzufügen
+    </button>
+  </div>
+{/if}
+
 {#if picker}
   <ReferencePicker
     query={picker.query}
@@ -1565,6 +1693,72 @@
   }
   .editor-root.compact .insert-label-short {
     display: inline;
+  }
+  /* Tipp-Blase (Nutzer-Feedback Dez 2026): über dem getippten Wort
+     verankert (Viewport-Koordinaten aus `coordsAtPos`, wie die
+     Auswahl-Werkzeugleiste); Akzent-Knopf wie der Einfüge-Knopf der
+     Toolbar. Die linke Kante sitzt in `bubbleStyle` im Viewport, der
+     Pfeil (--tail-x) zeigt auf die Wortmitte. */
+  .ref-bubble {
+    position: fixed;
+    z-index: 65;
+    transform: translateY(calc(-100% - 6px));
+  }
+  .ref-bubble::after {
+    content: "";
+    position: absolute;
+    left: var(--tail-x, 24px);
+    margin-left: -5px;
+    bottom: -4px;
+    width: 10px;
+    height: 10px;
+    transform: rotate(45deg);
+    background: var(--accent);
+    border-radius: 2px;
+  }
+  .ref-bubble button {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--on-accent);
+    box-shadow: var(--accent-shadow);
+    font-family: inherit;
+    font-size: 0.78125rem;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .ref-bubble .ico {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  /* Glow-Puls (Nutzer-Entscheidung Dez 2026): nach dem Erscheinen pulst
+     einmal ein weicher Akzent-Ring aus der Blase — dezent auffallen, ohne
+     zu animieren-überdrehen. Bei `prefers-reduced-motion` entfällt der
+     Puls komplett. */
+  @media (prefers-reduced-motion: no-preference) {
+    .ref-bubble button {
+      animation: ref-bubble-glow 0.7s ease-out 0.12s 1;
+    }
+  }
+  @keyframes ref-bubble-glow {
+    from {
+      box-shadow: var(--accent-shadow),
+        0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+    }
+    to {
+      box-shadow: var(--accent-shadow),
+        0 0 0 14px color-mix(in srgb, var(--accent) 0%, transparent);
+    }
   }
   /* Import-Aufforderung (7.9) und Tippvorschlag (7.10): dezente Leisten
      zwischen Toolbar und Text. */
