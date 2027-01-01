@@ -252,7 +252,7 @@ describe("Kompakt-Layout (Task 5.1)", () => {
   it("führt Karte → Untertext → Zurück → Kartenliste → Zurück → Notizen", async () => {
     setViewport(390);
     render(SettingsSection);
-    await fireEvent.click(screen.getByTestId("phone-head-bibelstellen"));
+    await fireEvent.click(screen.getByTestId("phone-card-bibelstellen"));
     expect(screen.getByTestId("group-bibelstellen")).toBeTruthy();
     expect(screen.queryByTestId("phone-card-bibelstellen")).toBeNull();
     expect(document.querySelector(".appbar-title")?.textContent).toBe("Bibelstellen");
@@ -266,11 +266,50 @@ describe("Kompakt-Layout (Task 5.1)", () => {
     expect(ui.activeArea).toBe("notizen");
   });
 
+  it("die ganze Karte öffnet das Untermenü (Zeile, Mitte, Pfeil, Tastatur)", async () => {
+    setViewport(390);
+    render(SettingsSection);
+    // Klick auf eine Vorschauzeile.
+    const card = screen.getByTestId("phone-card-bibelstellen");
+    const row = card.querySelector(".ms-row") as HTMLElement;
+    expect(row).toBeTruthy();
+    expect(card.getAttribute("role")).toBe("button");
+    expect(card.getAttribute("tabindex")).toBe("0");
+    expect(card.getAttribute("aria-label")).toBe("Bibelstellen");
+    await fireEvent.click(row);
+    await vi.waitFor(() => expect(screen.getByTestId("group-bibelstellen")).toBeTruthy());
+    await fireEvent.click(screen.getByTestId("settings-back"));
+
+    // Klick auf den Pfeil.
+    const chev = screen
+      .getByTestId("phone-card-bibelstellen")
+      .querySelector(".ms-head-chev") as Element;
+    await fireEvent.click(chev);
+    await vi.waitFor(() => expect(screen.getByTestId("group-bibelstellen")).toBeTruthy());
+    await fireEvent.click(screen.getByTestId("settings-back"));
+
+    // Klick auf die Kartenmitte (freie Fläche).
+    const mittel = screen
+      .getByTestId("phone-card-bibelstellen")
+      .querySelector(".ms-head") as HTMLElement;
+    await fireEvent.click(mittel);
+    await vi.waitFor(() => expect(screen.getByTestId("group-bibelstellen")).toBeTruthy());
+    await fireEvent.click(screen.getByTestId("settings-back"));
+
+    // Tastatur Enter und Space.
+    const card2 = screen.getByTestId("phone-card-bibelstellen");
+    await fireEvent.keyDown(card2, { key: "Enter" });
+    await vi.waitFor(() => expect(screen.getByTestId("group-bibelstellen")).toBeTruthy());
+    await fireEvent.click(screen.getByTestId("settings-back"));
+    await fireEvent.keyDown(screen.getByTestId("phone-card-bibelstellen"), { key: " " });
+    await vi.waitFor(() => expect(screen.getByTestId("group-bibelstellen")).toBeTruthy());
+  });
+
   it("Der Nav-Knopf „Einstellungen“ im Untermenü führt zurück zur Kartenliste", async () => {
     setActiveArea("einstellungen");
     setViewport(390);
     render(SettingsSection);
-    await fireEvent.click(screen.getByTestId("phone-head-bibelstellen"));
+    await fireEvent.click(screen.getByTestId("phone-card-bibelstellen"));
     expect(screen.getByTestId("group-bibelstellen")).toBeTruthy();
     // Nav-Knopf im aktiven Bereich: eine Ebene höher → Kartenliste.
     requestNavUp();
@@ -692,41 +731,33 @@ describe("Plattform-Gating von Gruppen und Zeilen (add-android-build Task 2.3)",
     }
   });
 
-  it("blendet unter Android die Updates-Gruppe in der Seitennavigation aus", () => {
+  it("zeigt unter Android die Updates-Gruppe in der Seitennavigation", () => {
     platformMocks.kind = "android";
     setViewport(1440);
     render(SettingsSection);
-    expect(screen.queryByTestId("side-updates")).toBeNull();
-    // Alle übrigen Gruppen bleiben sichtbar.
-    for (const id of GROUP_IDS.filter((g) => g !== "updates")) {
+    expect(screen.getByTestId("side-updates")).toBeTruthy();
+    for (const id of GROUP_IDS) {
       expect(screen.getByTestId(`side-${id}`)).toBeTruthy();
     }
   });
 
-  it("blendet unter Android die Updates-Karte im Compact-Layout aus", () => {
+  it("zeigt unter Android die Updates-Karte im Compact-Layout", async () => {
     platformMocks.kind = "android";
     setViewport(390);
     render(SettingsSection);
-    expect(screen.queryByTestId("phone-card-updates")).toBeNull();
-    expect(screen.getByTestId("phone-card-daten")).toBeTruthy();
+    expect(screen.getByTestId("phone-card-updates")).toBeTruthy();
+    await fireEvent.click(screen.getByTestId("phone-card-updates"));
+    await vi.waitFor(() => expect(screen.getByTestId("group-updates")).toBeTruthy());
+    expect(screen.getByTestId("app-version")).toBeTruthy();
   });
 
-  it("findet unter Android keine Update-Zeile in der Suche", async () => {
+  it("findet unter Android die Update-Zeilen in der Suche", async () => {
     platformMocks.kind = "android";
     setViewport(1440);
     render(SettingsSection);
     const search = screen.getByTestId("settings-search") as HTMLInputElement;
     search.value = "Updates";
     await fireEvent.input(search);
-    expect(screen.getByTestId("settings-search-empty")).toBeTruthy();
-    // Unter Desktop findet dieselbe Anfrage beide Update-Zeilen.
-    cleanup();
-    platformMocks.kind = "desktop";
-    setViewport(1440);
-    render(SettingsSection);
-    const desktopSearch = screen.getByTestId("settings-search") as HTMLInputElement;
-    desktopSearch.value = "Updates";
-    await fireEvent.input(desktopSearch);
     expect(screen.getByTestId("search-result-autoUpdateCheck")).toBeTruthy();
     expect(screen.getByTestId("search-result-manualUpdateCheck")).toBeTruthy();
   });

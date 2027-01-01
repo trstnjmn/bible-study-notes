@@ -40,6 +40,10 @@
     if (e.key === "Escape") onCancel();
   }
 
+  function onScrimClick(e: MouseEvent): void {
+    if (e.target === e.currentTarget) onCancel();
+  }
+
   async function onDelete(): Promise<void> {
     // Bei Fehler bleibt der Dialog offen.
     if (bulk) await confirmDeleteNotes();
@@ -50,7 +54,13 @@
 <svelte:window onkeydown={onKeydown} />
 
 {#if open}
-  <div class="modal-scrim" data-testid="delete-dialog">
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class="modal-scrim"
+    data-testid="delete-dialog"
+    onclick={onScrimClick}
+  >
     <div
       class="import-modal"
       role="dialog"

@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  checkAndroidProperties,
   checkVersionSource,
   extractVersions,
   findMismatches,
@@ -79,6 +80,52 @@ describe("Versions-Synchron-Prüfung (Task 12.1)", () => {
       "utf8",
     );
     expect(checkVersionSource(versionSrc)).toEqual([]);
+  });
+});
+
+describe("checkAndroidProperties (Task 6.5, address-feedback-round-3)", () => {
+  const PROPS = (name: string, code: string) =>
+    `tauri.android.versionName=${name}\ntauri.android.versionCode=${code}\n`;
+
+  it("fehlende Datei (frischer Checkout) gilt als bestanden", () => {
+    expect(checkAndroidProperties({ version: "0.5.0", properties: null })).toEqual([]);
+  });
+
+  it("passende versionName und versionCode gelten als ok", () => {
+    expect(checkAndroidProperties({ version: "0.5.0", properties: PROPS("0.5.0", "5000") })).toEqual([]);
+  });
+
+  it("veraltete versionName wird gemeldet", () => {
+    const errors = checkAndroidProperties({ version: "0.5.0", properties: PROPS("0.3.0", "3000") });
+    expect(errors.some((e) => e.includes("versionName=0.3.0") && e.includes("0.5.0"))).toBe(true);
+  });
+
+  it("versionCode folgt der Tauri-Formel major*1000000 + minor*1000 + patch", () => {
+    expect(checkAndroidProperties({ version: "0.5.0", properties: PROPS("0.5.0", "500") })).toEqual([
+      expect.stringContaining("versionCode=500"),
+    ]);
+    // 0.5.0 -> 5000, 1.2.34 -> 1002034, 10.0.0 -> 10000000.
+    expect(checkAndroidProperties({ version: "1.2.34", properties: PROPS("1.2.34", "1002034") })).toEqual([]);
+    expect(checkAndroidProperties({ version: "10.0.0", properties: PROPS("10.0.0", "10000000") })).toEqual([]);
+  });
+
+  it("fehlender versionCode wird gemeldet", () => {
+    const errors = checkAndroidProperties({ version: "0.5.0", properties: "tauri.android.versionName=0.5.0\n" });
+    expect(errors.some((e) => e.includes("versionCode=fehlt"))).toBe(true);
+  });
+
+  it("die echte tauri.properties (falls vorhanden) ist synchron (Smoke-Test)", () => {
+    const path = join(process.cwd(), "src-tauri", "gen", "android", "app", "tauri.properties");
+    let properties: string | null;
+    try {
+      properties = readFileSync(path, "utf8");
+    } catch {
+      properties = null; // gitignoret: fehlt sie, ist die Prüfung bewusst ein No-op
+    }
+    const pkg = JSON.parse(
+      readFileSync(join(process.cwd(), "package.json"), "utf8"),
+    ) as { version: string };
+    expect(checkAndroidProperties({ version: pkg.version, properties })).toEqual([]);
   });
 });
 

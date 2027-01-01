@@ -10,6 +10,7 @@
     type UpdateProgress,
   } from "../lib/updates";
   import { updateFlow } from "../lib/updateFlow.svelte";
+  import { platform } from "../lib/platform.svelte";
   import ActionIcon from "./ActionIcon.svelte";
 
   /**
@@ -195,6 +196,8 @@
           <div class="set-row-desc">
             {#if !result && updateFlow.autoResult}
               Beim Start gefunden — Installation mit Bestätigung.
+            {:else if platform() === "android"}
+              Installation mit Bestätigung; der System-Installer übernimmt.
             {:else}
               Installation mit Bestätigung; die App startet danach neu.
             {/if}
@@ -207,8 +210,13 @@
             <!-- Explizite Bestätigung vor Download + Neustart (Task 12.3). -->
             <div class="update-confirm" data-testid="update-install-confirm" role="alertdialog">
               <p>
-                Version {activeUpdate.version} herunterladen und installieren?
-                Die App startet danach neu; Notizen und Einstellungen bleiben erhalten.
+                {#if platform() === "android"}
+                  Version {activeUpdate.version} herunterladen und an den System-Installer
+                  übergeben? Notizen und Einstellungen bleiben erhalten.
+                {:else}
+                  Version {activeUpdate.version} herunterladen und installieren?
+                  Die App startet danach neu; Notizen und Einstellungen bleiben erhalten.
+                {/if}
               </p>
               <div class="update-confirm-actions">
                 <!-- Mobile-Polish (5.3): m-swap — Desktop „Abbrechen", Mobil X-Icon. -->
@@ -281,6 +289,32 @@
           {:else if outcome.kind === "cancelled"}
             <p class="update-status" data-testid="update-install-result" role="status">
               Installation abgebrochen.
+            </p>
+          {:else if outcome.kind === "needs-permission"}
+            <p class="update-status err" data-testid="update-install-result" role="alert">
+              {outcome.message}
+            </p>
+            <div class="update-confirm-actions">
+              <button
+                type="button"
+                class="btn btn-outline btn-sm"
+                data-testid="update-permission-open"
+                onclick={confirmInstall}
+              >
+                Berechtigung öffnen
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                data-testid="update-install-retry"
+                onclick={confirmInstall}
+              >
+                Erneut installieren
+              </button>
+            </div>
+          {:else if outcome.kind === "installer-opened"}
+            <p class="update-status ok" data-testid="update-install-result" role="status">
+              {outcome.message}
             </p>
           {:else}
             <p class="update-status err" data-testid="update-install-result" role="alert">

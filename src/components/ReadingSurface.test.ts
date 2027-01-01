@@ -210,11 +210,12 @@ describe("Leseflächen-Rendering", () => {
     expect(screen.queryByTestId("reader-scrim")).toBeNull();
   });
 
-  it("die Seitenleiste nimmt die konfigurierte Seite ein", async () => {
+  it("die Seitenleiste bleibt auch mit Alt-Wert left rechts", async () => {
+    // @ts-expect-error Alt-Wert aus früheren Versionen
     setSetting("readerSidebarSide", "left");
     render(ReadingSurface);
     await openPsalm37();
-    expect(screen.getByTestId("reader-surface").getAttribute("data-side")).toBe("left");
+    expect(screen.getByTestId("reader-surface").getAttribute("data-side")).toBe("right");
   });
 
   it("geschlossen rendert keine Fläche", async () => {

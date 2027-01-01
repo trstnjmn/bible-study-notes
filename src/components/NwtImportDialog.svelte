@@ -36,7 +36,11 @@
   });
 
   function onKeydown(e: KeyboardEvent): void {
-    if (e.key === "Escape") closeImportDialog();
+    if (e.key === "Escape" && !importFlow.busy) closeImportDialog();
+  }
+
+  function onScrimClick(e: MouseEvent): void {
+    if (e.target === e.currentTarget && !importFlow.busy) closeImportDialog();
   }
 
   function formatDate(iso: string | null): string {
@@ -54,7 +58,9 @@
 <svelte:window onkeydown={onKeydown} />
 
 {#if preview && open}
-  <div class="modal-scrim" data-testid="nwt-dialog">
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="modal-scrim" data-testid="nwt-dialog" onclick={onScrimClick}>
     <div
       class="import-modal"
       role="dialog"

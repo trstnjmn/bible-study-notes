@@ -1,11 +1,11 @@
 /**
  * Tauri-Bootstrapping (add-android-build Task 2.3): Backend aktivieren,
- * Plattform-Kennung lesen und den Update-Adapter NUR unter Desktop
- * registrieren — unter Android installiert die App APKs von Hand und hat
- * weder updater- noch process-Plugin.
+ * Plattform-Kennung lesen und den plattformpassenden Update-Adapter
+ * registrieren — Desktop über tauri-plugin-updater, Android über den
+ * GitHub-/System-Installer-Adapter (address-feedback-round-3, D10).
  *
- * Mockt `./api` (platform_kind + tauriBackend + settings-Zugriffe) und
- * `./updatesTauri`. Die Adapter-Registrierung wird beobachtbar, indem der
+ * Mockt `./api` (platform_kind + tauriBackend + settings-Zugriffe),
+ * `./updatesTauri` und `./updatesAndroid`. Die Adapter-Registrierung wird beobachtbar, indem der
  * Stub-Adapter über `checkForUpdates` antwortet (ohne Adapter gilt die App
  * als aktuell).
  */
@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   platformKind: vi.fn(),
   tauriUpdatesAdapter: vi.fn(),
+  androidUpdatesAdapter: vi.fn(),
 }));
 
 vi.mock("./api", () => ({
@@ -28,6 +29,10 @@ vi.mock("./api", () => ({
 
 vi.mock("./updatesTauri", () => ({
   tauriUpdatesAdapter: mocks.tauriUpdatesAdapter,
+}));
+
+vi.mock("./updatesAndroid", () => ({
+  androidUpdatesAdapter: mocks.androidUpdatesAdapter,
 }));
 
 import { backend } from "./state.svelte";
@@ -44,6 +49,7 @@ function makeStubAdapter() {
 beforeEach(() => {
   mocks.platformKind.mockReset();
   mocks.tauriUpdatesAdapter.mockReset();
+  mocks.androidUpdatesAdapter.mockReset();
   // Adapter-Zustand der updates.ts zurücksetzen (Modul-State leakt zwischen
   // Tests, da das Modul einmal instanziiert wird).
   setUpdatesAdapter(null);
@@ -70,13 +76,16 @@ describe("bootstrapTauri", () => {
     expect(result).toEqual({ status: "available", version: "9.9.9" });
   });
 
-  it("registriert unter Android keinen Update-Adapter", async () => {
+  it("registriert unter Android den Android-Update-Adapter", async () => {
     mocks.platformKind.mockResolvedValue("android");
+    const stub = makeStubAdapter();
+    mocks.androidUpdatesAdapter.mockReturnValue(stub);
     await bootstrapTauri();
     expect(mocks.tauriUpdatesAdapter).not.toHaveBeenCalled();
-    // Ohne Adapter gilt die App als aktuell — kein Netzwerkzugriff.
+    expect(mocks.androidUpdatesAdapter).toHaveBeenCalledTimes(1);
     const result = await checkForUpdates();
-    expect(result.status).toBe("up-to-date");
+    expect(stub.check).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ status: "available", version: "9.9.9" });
   });
 
   it("bleibt bei fehlgeschlagenem Plattform-Aufruf bei „desktop“", async () => {

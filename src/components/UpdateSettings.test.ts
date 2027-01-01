@@ -183,6 +183,65 @@ describe("UpdateSettings (Tasks 12.2–12.4)", () => {
     expect(screen.queryByTestId("update-available-row")).toBeNull();
   });
 
+  it("Android: meldet „Installer geöffnet“ nach Download und Installer-Start", async () => {
+    setUpdatesAdapter({
+      check: async () => ({ status: "available" as const, version: "9.9.9" }),
+      install: vi.fn(async (_version, onProgress) => {
+        onProgress?.({ received: 10, total: 10 });
+        return {
+          kind: "installer-opened" as const,
+          message: "Installer geöffnet — Installation dort bestätigen.",
+        };
+      }),
+    });
+    render(UpdateSettings);
+    await checkUntilAvailable();
+    await fireEvent.click(screen.getByTestId("update-install"));
+    await fireEvent.click(screen.getByTestId("update-install-confirm-btn"));
+    const done = await screen.findByTestId("update-install-result");
+    expect(done.getAttribute("role")).toBe("status");
+    expect(done.textContent).toContain("Installer geöffnet");
+    expect(screen.queryByTestId("update-release-link")).toBeNull();
+  });
+
+  it("Android: zeigt bei fehlender Berechtigung Hinweis und Aktionen, danach Installer", async () => {
+    let calls = 0;
+    const install = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return {
+          kind: "needs-permission" as const,
+          message:
+            "Bitte erlaube „Unbekannte Apps installieren“ für Bible Study Notes und tippe danach auf „Erneut installieren“.",
+        };
+      }
+      return {
+        kind: "installer-opened" as const,
+        message: "Installer geöffnet — Installation dort bestätigen.",
+      };
+    });
+    setUpdatesAdapter({
+      check: async () => ({ status: "available" as const, version: "9.9.9" }),
+      install,
+    });
+    render(UpdateSettings);
+    await checkUntilAvailable();
+    await fireEvent.click(screen.getByTestId("update-install"));
+    await fireEvent.click(screen.getByTestId("update-install-confirm-btn"));
+    const alert = await screen.findByTestId("update-install-result");
+    expect(alert.getAttribute("role")).toBe("alert");
+    expect(alert.textContent).toContain("Unbekannte Apps installieren");
+    expect(screen.getByTestId("update-permission-open").textContent).toContain(
+      "Berechtigung öffnen",
+    );
+    const retry = screen.getByTestId("update-install-retry");
+    expect(retry.textContent).toContain("Erneut installieren");
+    await fireEvent.click(retry);
+    const done = await screen.findByTestId("update-install-result");
+    expect(done.textContent).toContain("Installer geöffnet");
+    expect(install).toHaveBeenCalledTimes(2);
+  });
+
   it("meldet bei gleicher/älterer Manifest-Version „aktuell“ (Task 12.2)", async () => {
     setUpdatesAdapter({
       check: async () => ({ status: "up-to-date" as const, version: "0.1.0" }),

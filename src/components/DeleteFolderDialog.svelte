@@ -77,6 +77,10 @@
     if (e.key === "Escape") cancelDeleteFolder();
   }
 
+  function onScrimClick(e: MouseEvent): void {
+    if (e.target === e.currentTarget) cancelDeleteFolder();
+  }
+
   async function onDelete(): Promise<void> {
     await confirmDeleteFolder(variant === "recursive"); // Bei Fehler bleibt der Dialog offen.
   }
@@ -85,7 +89,13 @@
 <svelte:window onkeydown={onKeydown} />
 
 {#if selectedFolders.length > 0}
-  <div class="modal-scrim" data-testid="delete-folder-dialog">
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class="modal-scrim"
+    data-testid="delete-folder-dialog"
+    onclick={onScrimClick}
+  >
     <div
       class="import-modal"
       role="dialog"

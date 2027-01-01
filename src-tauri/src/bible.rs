@@ -72,6 +72,23 @@ pub(crate) fn chapter_verse_count(
     Ok(max.and_then(|m| u16::try_from(m).ok()))
 }
 
+/// Löscht ausschließlich die Bibel-Datenbank (Verse + Metadaten).
+/// Notizen, Ordner, Tags und Einstellungen bleiben unangetastet.
+pub(crate) fn delete_bible(conn: &rusqlite::Connection) -> Result<(), AppError> {
+    let tx = conn.unchecked_transaction().map_err(AppError::Db)?;
+    tx.execute("DELETE FROM bible_verses", []).map_err(AppError::Db)?;
+    tx.execute("DELETE FROM bible_meta", []).map_err(AppError::Db)?;
+    tx.commit().map_err(AppError::Db)?;
+    Ok(())
+}
+
+/// Löscht die importierte NWT (Issue #35).
+#[tauri::command]
+pub fn bible_delete(db: tauri::State<Db>) -> Result<(), AppError> {
+    let conn = db.0.lock().map_err(|_| AppError::Locked)?;
+    delete_bible(&conn)
+}
+
 /// Vers-Text einer Spanne (inklusive). `None`, wenn die NWT fehlt oder die
 /// Spanne keine Verse enthält — die UI zeigt dann die Import-Aufforderung
 /// bzw. fügt nur die Referenz ein.
@@ -872,6 +889,43 @@ mod tests {
             conn.execute("DELETE FROM bible_verses WHERE book=19 AND chapter=37", [])
                 .unwrap();
             assert!(load_reading_state(&conn).unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn delete_bible_leert_nur_bibel_tabellen() {
+        let db = test_db();
+        seed_verses(&db);
+        {
+            let conn = db.0.lock().unwrap();
+            conn.execute(
+                "INSERT INTO bible_meta (key, value) VALUES ('imported_at', '2026-04-04T08:00:00Z')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO notes (id, title, body_json, body_text, body_text_fold, source_kind, created_at, updated_at)
+                 VALUES ('n1', 'Notiz', '{\"type\":\"doc\"}', 'Notiz', 'notiz', 'manual', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                [],
+            )
+            .unwrap();
+            delete_bible(&conn).unwrap();
+            let verses: i64 = conn
+                .query_row("SELECT COUNT(*) FROM bible_verses", [], |r| r.get(0))
+                .unwrap();
+            let meta: i64 = conn
+                .query_row("SELECT COUNT(*) FROM bible_meta", [], |r| r.get(0))
+                .unwrap();
+            let notes: i64 = conn
+                .query_row("SELECT COUNT(*) FROM notes", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(verses, 0);
+            assert_eq!(meta, 0);
+            assert_eq!(notes, 1);
+            let status = crate::status::app_status_for(&conn).unwrap();
+            assert!(!status.has_bible);
+            assert_eq!(status.bible_imported_at, None);
+            assert_eq!(status.note_count, 1);
         }
     }
 }

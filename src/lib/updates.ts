@@ -31,6 +31,10 @@ export interface UpdateProgress {
 export type UpdateInstallOutcome =
   | { kind: "installed" }
   | { kind: "cancelled" }
+  /** Android: Installationsberechtigung fehlt; die Systemseite wurde geöffnet. */
+  | { kind: "needs-permission"; message: string }
+  /** Android: System-Installer wurde geöffnet; Bestätigung dort durch Nutzer. */
+  | { kind: "installer-opened"; message: string }
   | { kind: "failed"; message: string; releaseUrl?: string };
 
 export interface UpdatesAdapter {

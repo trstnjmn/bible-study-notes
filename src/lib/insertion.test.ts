@@ -56,6 +56,68 @@ describe("insertReference: Referenztext", () => {
     expect(trs[0].doc.textContent).toContain("Ps 37:10–12");
   });
 
+  it("hängt das Standard-Leerzeichen an und liefert insertedText", async () => {
+    const state = makeState();
+    const { dispatch, trs } = makeDispatch();
+    const result = await insertReference(state, dispatch, PSALM_37_10_12, {
+      hasNwt: async () => false,
+    });
+    expect(result.insertedText).toBe("Ps 37:10–12 ");
+    expect(trs[0].doc.textContent).toBe("Ps 37:10–12 ");
+  });
+
+  it("hängt ein konfiguriertes Trennzeichen an (auch bei Trigger-Ersetzung)", async () => {
+    setSetting("insertSuffix", "; ");
+    const state = makeState("Siehe Johaness 3,16");
+    const { dispatch, trs } = makeDispatch();
+    const result = await insertReference(state, dispatch, PSALM_37_10_12, {
+      trigger: { from: 7, to: 20 },
+      hasNwt: async () => false,
+    });
+    expect(result.formatted).toBe("Ps 37:10–12");
+    expect(result.insertedText).toBe("Ps 37:10–12; ");
+    expect(trs[0].doc.textContent).toBe("Siehe Ps 37:10–12; ");
+  });
+
+  it("verdoppelt das Standard-Leerzeichen nicht vor vorhandenem Whitespace", async () => {
+    const state = makeState("A Ende");
+    const { dispatch, trs } = makeDispatch();
+    // Auswahl über „A“ (Position 1..2), danach folgt ein Leerzeichen.
+    const { TextSelection } = await import("prosemirror-state");
+    const selState = state.apply(
+      state.tr.setSelection(TextSelection.create(state.doc, 1, 2)),
+    );
+    const result = await insertReference(selState, dispatch, PSALM_37_10_12, {
+      hasNwt: async () => false,
+    });
+    expect(result.insertedText).toBe("Ps 37:10–12");
+    expect(trs[0].doc.textContent).toBe("Ps 37:10–12 Ende");
+  });
+
+  it("hält die Zitat-Referenz ohne Suffix und setzt den Cursor in den Folgeabsatz", async () => {
+    setSetting("insertDefault", "reference_quote");
+    const state = makeState();
+    const { dispatch, trs } = makeDispatch();
+    const result = await insertReference(state, dispatch, PSALM_37_10_12, {
+      hasNwt: async () => true,
+      loadVerseText: async () => "Synthetischer Vers.",
+    });
+    expect(result.quoteIncluded).toBe(true);
+    expect(result.insertedText).toBe("Ps 37:10–12 ");
+    const json = trs[0].doc.toJSON() as {
+      content: { type: string; attrs?: Record<string, unknown> }[];
+    };
+    expect(json.content.map((n) => n.type)).toEqual([
+      "paragraph",
+      "bibleQuote",
+      "paragraph",
+    ]);
+    expect(json.content[1].attrs?.reference).toBe("Ps 37:10–12");
+    const sel = trs[0].selection;
+    expect(sel.$from.parent.type.name).toBe("paragraph");
+    expect(sel.$from.node(1).type.name).toBe("paragraph");
+  });
+
   it("respektiert das Lang-Format", async () => {
     setSetting("referenceFormat", "lang");
     const state = makeState();

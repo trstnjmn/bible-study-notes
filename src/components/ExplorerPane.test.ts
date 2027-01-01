@@ -1028,3 +1028,214 @@ describe("Neue Notiz", () => {
     expect(ui.compactEditorOpen).toBe(true);
   });
 });
+describe("Drag and Drop im Explorer (#38)", () => {
+  function pointerEvent(
+    type: string,
+    x: number,
+    y: number,
+    pointerId = 1,
+  ): Event {
+    const Ctor =
+      (window as unknown as { PointerEvent?: typeof MouseEvent }).PointerEvent ??
+      MouseEvent;
+    const ev = new Ctor(type, {
+      bubbles: true,
+      cancelable: true,
+      clientX: x,
+      clientY: y,
+      button: 0,
+    });
+    if (!("pointerId" in ev)) {
+      Object.defineProperty(ev, "pointerId", { value: pointerId });
+    }
+    return ev;
+  }
+
+  function mockElementAt(el: Element | null): void {
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(() => el),
+    });
+  }
+
+  async function dragTo(
+    handle: Element,
+    target: Element | null,
+    moveTo = { x: 60, y: 60 },
+  ): Promise<void> {
+    mockElementAt(target);
+    handle.dispatchEvent(pointerEvent("pointerdown", 10, 10));
+    window.dispatchEvent(pointerEvent("pointermove", moveTo.x, moveTo.y));
+    await tick();
+    window.dispatchEvent(pointerEvent("pointerup", moveTo.x, moveTo.y));
+    await tick();
+  }
+
+  it("zeigt Griffe an Notiz und Ordner und blendet sie in der Suche aus", async () => {
+    const { famId } = await familyFixture();
+    const noteId = await seed({ title: "Wurzel" });
+    await renderExplorer();
+    expect(screen.getByTestId(`drag-handle-note-${noteId}`)).toBeTruthy();
+    expect(screen.getByTestId(`drag-handle-folder-${famId}`)).toBeTruthy();
+    const handle = screen.getByTestId(`drag-handle-note-${noteId}`);
+    expect(handle.getAttribute("aria-label")).toBe("Verschieben");
+
+    ui.searchQuery = "Wurzel";
+    await refreshNotes();
+    await tick();
+    expect(screen.queryByTestId(`drag-handle-note-${noteId}`)).toBeNull();
+    expect(screen.queryByTestId(`drag-handle-folder-${famId}`)).toBeNull();
+  });
+
+  it("zieht eine Notiz auf einen Ordner und aktualisiert die Zähler", async () => {
+    const { famId } = await familyFixture();
+    const noteId = await seed({ title: "Ziehen" });
+    await renderExplorer();
+    expect(notes.some((n) => n.id === noteId)).toBe(true);
+
+    const handle = screen.getByTestId(`drag-handle-note-${noteId}`);
+    const target = screen.getByTestId(`folder-row-${famId}`);
+    await dragTo(handle, target);
+    await vi.waitFor(async () => {
+      const full = await backend.getNote(noteId);
+      expect(full.folderId).toBe(famId);
+      expect(screen.queryByTestId(`note-card-${noteId}`)).toBeNull();
+    });
+    expect(screen.queryByTestId("drag-ghost")).toBeNull();
+    const fam = foldersState.list.find((f) => f.id === famId)!;
+    expect(fam.noteCount).toBe(1);
+  });
+
+  it("zeigt beim Ziehen einen Ghost", async () => {
+    const { famId } = await familyFixture();
+    const noteId = await seed({ title: "Ghost" });
+    await renderExplorer();
+    const handle = screen.getByTestId(`drag-handle-note-${noteId}`);
+    mockElementAt(screen.getByTestId(`folder-row-${famId}`));
+    handle.dispatchEvent(pointerEvent("pointerdown", 10, 10));
+    window.dispatchEvent(pointerEvent("pointermove", 20, 20));
+    await tick();
+    const ghost = screen.getByTestId("drag-ghost");
+    expect(ghost.textContent).toContain("Ghost");
+    window.dispatchEvent(pointerEvent("pointercancel", 20, 20));
+    await tick();
+    expect(screen.queryByTestId("drag-ghost")).toBeNull();
+  });
+
+  it("reparentet einen Ordner per Drop auf einen anderen Ordner", async () => {
+    const fam = await backend.folders.create("Quelle");
+    const ziel = await backend.folders.create("Ziel");
+    await renderExplorer();
+    const handle = screen.getByTestId(`drag-handle-folder-${fam.id}`);
+    await dragTo(handle, screen.getByTestId(`folder-row-${ziel.id}`));
+    await vi.waitFor(() => {
+      const moved = foldersState.list.find((f) => f.id === fam.id);
+      expect(moved?.parentId).toBe(ziel.id);
+    });
+  });
+
+  it("legt eine Notiz auf dem Wurzel-Brotkrümel ab", async () => {
+    const { famId } = await familyFixture();
+    const noteId = await seed({ title: "Drin", folderId: famId });
+    await renderExplorer();
+    // In den Ordner navigieren, damit die Notiz sichtbar ist.
+    await setActiveFolder(famId);
+    await refreshNotes();
+    await tick();
+    const handle = screen.getByTestId(`drag-handle-note-${noteId}`);
+    const crumb = screen.getByTestId("crumb-root");
+    await dragTo(handle, crumb);
+    await vi.waitFor(async () => {
+      const full = await backend.getNote(noteId);
+      expect(full.folderId).toBeNull();
+    });
+  });
+
+  it("Abbruch per pointercancel ändert nichts", async () => {
+    const { famId } = await familyFixture();
+    const noteId = await seed({ title: "Bleibt" });
+    await renderExplorer();
+    const handle = screen.getByTestId(`drag-handle-note-${noteId}`);
+    mockElementAt(screen.getByTestId(`folder-row-${famId}`));
+    handle.dispatchEvent(pointerEvent("pointerdown", 10, 10));
+    window.dispatchEvent(pointerEvent("pointermove", 40, 40));
+    await tick();
+    expect(screen.getByTestId("drag-ghost")).toBeTruthy();
+    window.dispatchEvent(pointerEvent("pointercancel", 40, 40));
+    await tick();
+    expect(screen.queryByTestId("drag-ghost")).toBeNull();
+    const full = await backend.getNote(noteId);
+    expect(full.folderId).toBeNull();
+  });
+
+  it("verschiebt bei aktiver Mehrfachauswahl alle ausgewählten Notizen gemeinsam", async () => {
+    const ziel = await backend.folders.create("Sammelziel");
+    const a = await seed({ title: "Eins" });
+    const b = await seed({ title: "Zwei" });
+    await renderExplorer();
+    await fireEvent.click(screen.getByTestId("explorer-more"));
+    await fireEvent.click(screen.getByTestId("selection-toggle"));
+    await fireEvent.click(screen.getByTestId(`note-card-${a}`));
+    await fireEvent.click(screen.getByTestId(`note-card-${b}`));
+    expect(screen.getByTestId("selection-count").textContent).toContain(
+      "2 ausgewählt",
+    );
+    await dragTo(
+      screen.getByTestId(`drag-handle-note-${a}`),
+      screen.getByTestId(`folder-row-${ziel.id}`),
+    );
+    await vi.waitFor(async () => {
+      expect((await backend.getNote(a)).folderId).toBe(ziel.id);
+      expect((await backend.getNote(b)).folderId).toBe(ziel.id);
+    });
+  });
+
+  it("verschiebt bei aktiver Ordner-Mehrfachauswahl alle ausgewählten Ordner", async () => {
+    const a = await backend.folders.create("Ordner A");
+    const b = await backend.folders.create("Ordner B");
+    const ziel = await backend.folders.create("Zielordner");
+    await renderExplorer();
+    await fireEvent.click(screen.getByTestId("explorer-more"));
+    await fireEvent.click(screen.getByTestId("selection-toggle"));
+    await fireEvent.click(screen.getByTestId(`folder-${a.id}`));
+    await fireEvent.click(screen.getByTestId(`folder-${b.id}`));
+    await dragTo(
+      screen.getByTestId(`drag-handle-folder-${a.id}`),
+      screen.getByTestId(`folder-row-${ziel.id}`),
+    );
+    await vi.waitFor(() => {
+      expect(foldersState.list.find((f) => f.id === a.id)?.parentId).toBe(
+        ziel.id,
+      );
+      expect(foldersState.list.find((f) => f.id === b.id)?.parentId).toBe(
+        ziel.id,
+      );
+    });
+  });
+
+  it("lehnt Drop eines Ordners auf sich selbst ab und meldet den Hinweis", async () => {
+    const fam = await backend.folders.create("Zyklus");
+    const briefe = await backend.folders.create("Kind", fam.id);
+    await renderExplorer();
+    const handle = screen.getByTestId(`drag-handle-folder-${fam.id}`);
+    const row = screen.getByTestId(`folder-row-${fam.id}`);
+    mockElementAt(row);
+    handle.dispatchEvent(pointerEvent("pointerdown", 10, 10));
+    window.dispatchEvent(pointerEvent("pointermove", 30, 30));
+    await tick();
+    expect(row.classList.contains("drop-invalid")).toBe(true);
+    window.dispatchEvent(pointerEvent("pointerup", 30, 30));
+    await tick();
+    expect(screen.getByTestId("drag-error").getAttribute("role")).toBe(
+      "status",
+    );
+    expect(screen.getByTestId("drag-error").textContent).toContain(
+      "Ordner kann nicht in sich selbst verschoben werden",
+    );
+    expect(foldersState.list.find((f) => f.id === fam.id)?.parentId).toBeNull();
+    expect(
+      foldersState.list.find((f) => f.id === briefe.id)?.parentId,
+    ).toBe(fam.id);
+  });
+});

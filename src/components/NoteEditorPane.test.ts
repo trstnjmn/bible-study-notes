@@ -185,7 +185,10 @@ describe("Explizites Speichern (Autosave aus)", () => {
     await vi.waitFor(() => {
       expect(body.textContent ?? "").toContain("Ps 37:10");
     });
-    expect(body.querySelector(".quote-ref")?.textContent).toBe("Ps 37:10 · NWT");
+    // Caption-Referenz ist der erste Textknoten; dahinter folgt der
+    // „Zitat entfernen“-Knopf (address-feedback-round-3, Task 4.3).
+    expect(body.querySelector(".quote-ref")?.firstChild?.textContent).toBe("Ps 37:10 · NWT");
+    expect(body.querySelector(".quote-remove")).toBeTruthy();
     expect(body.textContent).toContain("Synthetischer Versentext.");
 
     await fireEvent.click(screen.getByTestId("editor-save"));
@@ -340,8 +343,10 @@ describe("Werkzeugleiste (Task 6.1)", () => {
       expect(body.querySelector("blockquote.quote-block")).toBeTruthy();
     });
     const quote = body.querySelector("blockquote.quote-block");
-    // Caption aus Attributen, editierbarer Zitatabsatz mit Vers-Text.
-    expect(quote?.querySelector(".quote-ref")?.textContent).toBe("Ps 37:10 · NWT");
+    // Caption aus Attributen (Referenz als erster Textknoten, danach der
+    // „Zitat entfernen“-Knopf), editierbarer Zitatabsatz mit Vers-Text.
+    expect(quote?.querySelector(".quote-ref")?.firstChild?.textContent).toBe("Ps 37:10 · NWT");
+    expect(quote?.querySelector(".quote-remove")).toBeTruthy();
     expect(quote?.querySelector("p")?.textContent).toContain("Synthetischer Versentext.");
     expect(drafts["neu"].dirty).toBe(true);
   });

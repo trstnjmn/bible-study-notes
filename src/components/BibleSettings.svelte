@@ -5,6 +5,8 @@
     setBool,
     SIDEBAR_WIDTH_MIN,
     SIDEBAR_WIDTH_MAX,
+    INSERT_SUFFIX_MAX,
+    normalizeInsertSuffix,
     type ReaderOpenIn,
   } from "../lib/settings.svelte";
   import { currentLayout, isMobile } from "../lib/layout.svelte";
@@ -52,11 +54,6 @@
   /** Label des Geräte-Defaults für die Zeilenbeschreibung. */
   const deviceDefaultLabel = $derived(tablet ? "Einschub oben" : "Seitenleiste");
 
-  const SIDES: { id: "right" | "left"; label: string }[] = [
-    { id: "right", label: "Rechts" },
-    { id: "left", label: "Links" },
-  ];
-
   const INSERT_DEFAULTS: { id: "reference" | "reference_quote" | "ask"; label: string }[] = [
     { id: "reference", label: "Nur Bibelstelle" },
     { id: "reference_quote", label: "Stelle + Zitat" },
@@ -75,6 +72,28 @@
       (SIDEBAR_WIDTH_MAX - SIDEBAR_WIDTH_MIN)) *
       100,
   );
+
+  /** Eingabe-Entwurf: leeres Feld ist beim Tippen erlaubt, wird beim
+   *  Verlassen aber auf den Default (Leerzeichen) zurückgesetzt. */
+  let suffixDraft = $state(settings.insertSuffix);
+  $effect(() => {
+    suffixDraft = settings.insertSuffix;
+  });
+  function applySuffix(value: string): void {
+    const next = Array.from(value).slice(0, INSERT_SUFFIX_MAX).join("");
+    suffixDraft = next;
+    const valid = normalizeInsertSuffix(next);
+    if (valid !== undefined) setSetting("insertSuffix", valid);
+  }
+  function commitSuffix(): void {
+    const valid = normalizeInsertSuffix(suffixDraft);
+    if (valid === undefined) {
+      suffixDraft = " ";
+      setSetting("insertSuffix", " ");
+    } else {
+      suffixDraft = valid;
+    }
+  }
 </script>
 
 <div class="settings-content" data-testid="group-bibelstellen">
@@ -99,27 +118,6 @@
               class={["seg", resolvedOpenIn() === option.id && "active"]}
               data-testid={`reader-open-in-${option.id}`}
               onclick={() => setSetting("readerOpenIn", option.id)}
-            >
-              {option.label}
-            </button>
-          {/each}
-        </div>
-      </div>
-
-      <div class="set-row" data-testid="setting-row-readerSidebarSide">
-        <div class="set-row-main">
-          <div class="set-row-title">Position der Seitenleiste</div>
-          <div class="set-row-desc">Gilt für Desktop und Tablet im Querformat.</div>
-        </div>
-        <div class="segmented" role="radiogroup" aria-label="Position der Seitenleiste">
-          {#each SIDES as option (option.id)}
-            <button
-              type="button"
-              role="radio"
-              aria-checked={settings.readerSidebarSide === option.id}
-              class={["seg", settings.readerSidebarSide === option.id && "active"]}
-              data-testid={`sidebar-side-${option.id}`}
-              onclick={() => setSetting("readerSidebarSide", option.id)}
             >
               {option.label}
             </button>
@@ -202,6 +200,27 @@
           </button>
         {/each}
       </div>
+    </div>
+
+    <div class="set-row" data-testid="setting-row-insertSuffix">
+      <div class="set-row-main">
+        <div class="set-row-title">Trennzeichen nach Bibelstelle</div>
+        <div class="set-row-desc">Wird direkt nach der eingefügten Stelle gesetzt (1–8 Zeichen).</div>
+        <div class="suffix-quick">
+          <button type="button" class="btn btn-sm" data-testid="insert-suffix-space" onclick={() => applySuffix(" ")}>Leerzeichen</button>
+          <button type="button" class="btn btn-sm" data-testid="insert-suffix-semicolon" onclick={() => applySuffix("; ")}>; </button>
+        </div>
+      </div>
+      <input
+        type="text"
+        class="suffix-input"
+        maxlength={INSERT_SUFFIX_MAX}
+        value={suffixDraft}
+        data-testid="insert-suffix"
+        aria-label="Trennzeichen nach Bibelstelle"
+        oninput={(e) => applySuffix((e.currentTarget as HTMLInputElement).value)}
+        onblur={commitSuffix}
+      />
     </div>
 
     <div class="set-row" data-testid="setting-row-quoteStyle">
@@ -308,3 +327,27 @@
     </div>
   </div>
 </div>
+<style>
+  .suffix-input {
+    width: 7.5rem;
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.8125rem;
+  }
+  .suffix-quick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .suffix-quick .btn {
+    padding: 4px 10px;
+    font-size: 0.75rem;
+    min-height: 30px;
+  }
+</style>

@@ -20,9 +20,10 @@ export type GroupId =
   | "ueber";
 
 /**
- * Plattform für die Sichtbarkeit von Gruppen (add-android-build): der
- * Update-Bereich existiert nur unter Desktop, weil updater/process-Plugin
- * dort nicht registriert sind. Spiegel der Rust-Kennung `platform_kind`.
+ * Plattform für die Sichtbarkeit von Zeilen (add-android-build /
+ * address-feedback-round-3): Die Update-Gruppe ist auf Desktop und Android
+ * sichtbar; nur einzelne Zeilen (Markdown-Export) bleiben Desktop-only.
+ * Spiegel der Rust-Kennung `platform_kind`.
  */
 export type SettingsPlatform = "desktop" | "android";
 
@@ -36,8 +37,6 @@ export interface SettingsGroup {
   /** Kurzer Name für enge Schalterflächen (compact). */
   shortLabel: string;
   section: GroupSection;
-  /** Wahr für Gruppen, die nur unter Desktop existieren (Updates). */
-  desktopOnly?: boolean;
 }
 
 /** Die sieben Gruppen in Navigationsschritten (Spec: genau diese sieben). */
@@ -46,7 +45,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: "bibelstellen", label: "Bibelstellen", shortLabel: "Bibel", section: "Inhalte" },
   { id: "notizen-editor", label: "Notizen & Editor", shortLabel: "Notizen", section: "Inhalte" },
   { id: "import", label: "Import", shortLabel: "Import", section: "Inhalte" },
-  { id: "updates", label: "Updates", shortLabel: "Updates", section: "App", desktopOnly: true },
+  { id: "updates", label: "Updates", shortLabel: "Updates", section: "App" },
   { id: "daten", label: "Daten & Datenschutz", shortLabel: "Daten", section: "App" },
   { id: "ueber", label: "Über", shortLabel: "Über", section: "App" },
 ];
@@ -124,13 +123,6 @@ export const SETTINGS_CATALOG: CatalogEntry[] = [
   },
   {
     group: "bibelstellen",
-    key: "readerSidebarSide",
-    title: "Position der Seitenleiste",
-    desc: "Wo die Bibel-Seitenleiste erscheint: rechts oder links.",
-    keywords: ["Seitenleiste", "Position", "rechts", "links", "Seite"],
-  },
-  {
-    group: "bibelstellen",
     key: "readerSidebarWidth",
     title: "Breite der Seitenleiste",
     desc: "Breite der Bibel-Seitenleiste in Pixeln (240–480).",
@@ -156,6 +148,13 @@ export const SETTINGS_CATALOG: CatalogEntry[] = [
     title: "Standard beim Einfügen",
     desc: "Was beim Einfügen einer Bibelstelle eingefügt wird.",
     keywords: ["einfügen", "Standard", "Zitat", "Stelle", "Beim Einfügen"],
+  },
+  {
+    group: "bibelstellen",
+    key: "insertSuffix",
+    title: "Trennzeichen nach Bibelstelle",
+    desc: "Wird nach jeder eingefügten Bibelstelle gesetzt, z. B. Semikolon und Leerzeichen.",
+    keywords: ["Trennzeichen", "Abstand", "Leerzeichen", "Semikolon", "Suffix", "nach", "Bibelstelle"],
   },
   {
     group: "bibelstellen",
@@ -362,17 +361,16 @@ export function fold(s: string): string {
 }
 
 /** groupsBySection: Gruppen sortiert nach Abschnitts-Gruppierung (Nav-Reihenfolge).
- *  `platform` filtert die Desktop-Gruppen („Updates") unter Android heraus
- *  (add-android-build Task 2.3); Standard ist „desktop". */
+ *  Alle Gruppen sind auf Desktop und Android sichtbar (Updates seit
+ *  address-feedback-round-3 auch unter Android); `platform` bleibt als
+ *  Parameter für bestehende Aufrufer erhalten. */
 export function groupsBySection(
-  platform: SettingsPlatform = "desktop",
+  _platform: SettingsPlatform = "desktop",
 ): { name: GroupSection; groups: SettingsGroup[] }[] {
   const order: GroupSection[] = ["Darstellung", "Inhalte", "App"];
   return order.map((name) => ({
     name,
-    groups: SETTINGS_GROUPS.filter(
-      (g) => g.section === name && (platform === "desktop" || !g.desktopOnly),
-    ),
+    groups: SETTINGS_GROUPS.filter((g) => g.section === name),
   }));
 }
 
@@ -383,9 +381,8 @@ export function groupLabel(id: GroupId): string {
 /**
  * Durchsucht Titel, Beschreibung, Schlagworte und Gruppenname. Leere Anfrage
  * liefert keine Treffer (UI zeigt dann den Inhalt, nicht die Trefferliste).
- * `platform` blendet Zeilen desktop-only Gruppen unter Android aus
- * (add-android-build Task 2.3) und Zeilen, die selbst `desktopOnly` sind
- * (Markdown-Export braucht den Ordner-Dialog, der unter Android fehlt).
+ * `platform` blendet Zeilen aus, die `desktopOnly` sind (Markdown-Export
+ * braucht den Ordner-Dialog, der unter Android fehlt).
  */
 export function searchSettings(
   query: string,
@@ -395,8 +392,6 @@ export function searchSettings(
   if (!q) return [];
   return SETTINGS_CATALOG.filter((entry) => {
     if (platform !== "desktop" && entry.desktopOnly) return false;
-    const group = SETTINGS_GROUPS.find((g) => g.id === entry.group);
-    if (platform !== "desktop" && group?.desktopOnly) return false;
     const haystack = fold(
       [entry.title, entry.desc, ...entry.keywords, groupLabel(entry.group)].join(" "),
     );

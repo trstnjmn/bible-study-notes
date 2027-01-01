@@ -702,3 +702,56 @@ describe("Editor-Fokus-Schutz: inputmode-Sperre (3.2)", () => {
     expect(editor.hasAttribute("inputmode")).toBe(false);
   });
 });
+
+describe("Zitat entfernen (Issue #32)", () => {
+  it("löscht nur den Zitatblock, Referenz bleibt, Undo stellt das Zitat wieder her", async () => {
+    const value: DocJSON = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Ps 37:10 " }],
+        },
+        {
+          type: "bibleQuote",
+          attrs: { reference: "Ps 37:10", translation: "NWT", style: "block" },
+          content: [
+            { type: "paragraph", content: [{ type: "text", text: "Synthetischer Vers." }] },
+          ],
+        },
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Danach" }],
+        },
+      ],
+    };
+    render(RichTextEditor, { props: { value } });
+    await waitMounted();
+    expect(screen.getByTestId("rich-editor").textContent).toContain("Ps 37:10");
+    const btn = screen.getByTestId("rich-editor").querySelector("button.quote-remove") as HTMLButtonElement;
+    expect(btn).toBeTruthy();
+    await fireEvent.click(btn);
+    await tick();
+    const editor = screen.getByTestId("rich-editor");
+    expect(editor.querySelector("blockquote[data-quote-reference]")).toBeNull();
+    expect(editor.textContent).toContain("Ps 37:10");
+    expect(editor.textContent).toContain("Danach");
+    // Undo über die Werkzeugleiste stellt das Zitat wieder her.
+    await fireEvent.click(screen.getByTestId("btn-undo"));
+    await tick();
+    expect(editor.querySelector("blockquote[data-quote-reference]")).toBeTruthy();
+    expect(editor.textContent).toContain("Synthetischer Vers.");
+  });
+
+  it("normale Blockquotes haben keinen Entfernen-Knopf", async () => {
+    render(RichTextEditor, { props: { value: docWithText("Text") } });
+    await waitMounted();
+    const editor = screen.getByTestId("rich-editor");
+    // Zitat per Werkzeugleiste einfügen.
+    const quoteBtn = screen.getByTestId("fmt-quote");
+    await fireEvent.click(quoteBtn);
+    await tick();
+    expect(editor.querySelector("blockquote")).toBeTruthy();
+    expect(editor.querySelector(".quote-remove")).toBeNull();
+  });
+});

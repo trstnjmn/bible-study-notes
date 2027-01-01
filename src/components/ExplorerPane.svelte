@@ -28,7 +28,7 @@
    * Kopieren), Long-Press-Logik, Scroll-Restore (`ui.listScrollTop`) und
    * das Tag-Menü-Muster (inkl. Tastatursteuerung) aus der alten Liste.
    */
-  import { untrack } from "svelte";
+  import { untrack, onDestroy } from "svelte";
   import {
     ui,
     notes,
@@ -48,6 +48,8 @@
     setSearchQuery,
     renameFolder,
     setFolderColor,
+    bulkMoveNotes,
+    bulkMoveFolders,
     type Tag,
   } from "../lib/state.svelte";
   import {
@@ -273,6 +275,206 @@
   const selectedFolders = $derived.by(() =>
     foldersState.list.filter((f) => isSelected(f.id)),
   );
+
+  // --- Drag and Drop (#38, Design D7) ---------------------------------------
+  // Pointer-basiert (Maus + Touch), Start am sichtbaren Griff, 6-px-Schwelle.
+  interface DragState {
+    kind: "note" | "folder";
+    id: string;
+    label: string;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    x: number;
+    y: number;
+    active: boolean;
+    ids: string[];
+    handle: HTMLElement;
+  }
+  let drag = $state<DragState | null>(null);
+  let dropTarget = $state<{ id: string | null; valid: boolean } | null>(null);
+  let dragError = $state<string | null>(null);
+
+  /** Ist `folderId` gleich `ancestorId` oder ein Nachfahre davon? */
+  function isSelfOrDescendant(folderId: string, ancestorId: string): boolean {
+    let cursor: string | null = folderId;
+    let steps = 0;
+    while (cursor !== null && steps < 10_000) {
+      if (cursor === ancestorId) return true;
+      cursor = foldersState.list.find((f) => f.id === cursor)?.parentId ?? null;
+      steps += 1;
+    }
+    return false;
+  }
+
+  function isInvalidFolderTarget(folderId: string): boolean {
+    if (!drag || drag.kind !== "folder" || !drag.active) return false;
+    return drag.ids.some((id) => isSelfOrDescendant(folderId, id));
+  }
+
+  function isDropHover(id: string | null): boolean {
+    return dropTarget !== null && dropTarget.valid && dropTarget.id === id;
+  }
+
+  function resolveDropTarget(
+    x: number,
+    y: number,
+  ): { id: string | null } | null {
+    if (typeof document.elementFromPoint !== "function") return null;
+    let el: Element | null = null;
+    try {
+      el = document.elementFromPoint(x, y);
+    } catch {
+      return null;
+    }
+    if (!el || typeof el.closest !== "function") return null;
+    const folderEl = el.closest("[data-drop-folder-id]");
+    if (folderEl) {
+      return { id: folderEl.getAttribute("data-drop-folder-id") };
+    }
+    if (el.closest("[data-drop-root]")) return { id: null };
+    return null;
+  }
+
+  function computeDropTarget(
+    current: DragState,
+    x: number,
+    y: number,
+  ): { id: string | null; valid: boolean } | null {
+    const resolved = resolveDropTarget(x, y);
+    if (!resolved) return null;
+    // Ordner auf sich selbst oder einen eigenen Nachfahren ist ungültig.
+    const valid =
+      current.kind !== "folder" ||
+      resolved.id === null ||
+      !current.ids.some((id) => isSelfOrDescendant(resolved.id!, id));
+    return { id: resolved.id, valid };
+  }
+
+  function onDragMove(e: PointerEvent): void {
+    const current = drag;
+    if (!current || e.pointerId !== current.pointerId) return;
+    if (!current.active) {
+      const dist = Math.hypot(e.clientX - current.startX, e.clientY - current.startY);
+      if (dist < 6) return;
+      current.active = true;
+      dragError = null;
+    }
+    current.x = e.clientX;
+    current.y = e.clientY;
+    dropTarget = computeDropTarget(current, e.clientX, e.clientY);
+  }
+
+  function removeDragListeners(): void {
+    window.removeEventListener("pointermove", onDragMove);
+    window.removeEventListener("pointerup", onDragUp);
+    window.removeEventListener("pointercancel", onDragCancel);
+  }
+
+  function cleanupDrag(): void {
+    removeDragListeners();
+    if (drag?.handle) {
+      try {
+        drag.handle.releasePointerCapture?.(drag.pointerId);
+      } catch {
+        // Pointer war bereits freigegeben.
+      }
+    }
+    drag = null;
+    dropTarget = null;
+  }
+
+  function onDragCancel(e: PointerEvent): void {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    cleanupDrag();
+  }
+
+  function onDragUp(e: PointerEvent): void {
+    const current = drag;
+    if (!current || e.pointerId !== current.pointerId) return;
+    if (!current.active) {
+      cleanupDrag();
+      return;
+    }
+    const target = computeDropTarget(current, e.clientX, e.clientY);
+    const kind = current.kind;
+    const ids = [...current.ids];
+    const wasSelected = isSelected(current.id);
+    cleanupDrag();
+    if (!target) return;
+    if (!target.valid) {
+      dragError = "Ordner kann nicht in sich selbst verschoben werden.";
+      return;
+    }
+    void (async () => {
+      try {
+        if (kind === "note") {
+          await bulkMoveNotes(ids, target.id);
+        } else {
+          await bulkMoveFolders(ids, target.id);
+        }
+        if (wasSelected) clearSelection();
+        dragError = null;
+      } catch (e) {
+        dragError =
+          e instanceof Error && e.message.trim()
+            ? e.message
+            : "Verschieben fehlgeschlagen.";
+      }
+    })();
+  }
+
+  function startDrag(
+    kind: "note" | "folder",
+    id: string,
+    label: string,
+    e: PointerEvent,
+  ): void {
+    if (searching) return;
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragError = null;
+    // Gezogenes Mitglied einer aktiven Mehrfachauswahl nimmt alle
+    // ausgewählten Elemente desselben Typs mit.
+    let ids = [id];
+    if (isSelected(id)) {
+      if (kind === "note") {
+        const sel = selectedNotes.map((n) => n.id);
+        if (sel.length > 0) ids = sel;
+      } else {
+        const sel = selectedFolders.map((f) => f.id);
+        if (sel.length > 0) ids = sel;
+      }
+    }
+    const handle = e.currentTarget as HTMLElement;
+    try {
+      handle.setPointerCapture?.(e.pointerId);
+    } catch {
+      // jsdom/ältere WebViews ohne Pointer Capture.
+    }
+    drag = {
+      kind,
+      id,
+      label,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      x: e.clientX,
+      y: e.clientY,
+      active: false,
+      ids,
+      handle,
+    };
+    dropTarget = null;
+    window.addEventListener("pointermove", onDragMove);
+    window.addEventListener("pointerup", onDragUp);
+    window.addEventListener("pointercancel", onDragCancel);
+  }
+
+  onDestroy(() => {
+    removeDragListeners();
+  });
 
   /** Startet den Auswahl-Modus (falls noch aus) und wählt das Item. */
   function startSelection(id: string): void {
@@ -669,9 +871,14 @@
       <nav class="crumbs" aria-label="Ordner-Pfad">
         <button
           type="button"
-          class={["crumb", ui.activeFolderId === null && "current"]}
+          class={[
+            "crumb",
+            ui.activeFolderId === null && "current",
+            isDropHover(null) && "drop-hover",
+          ]}
           aria-current={ui.activeFolderId === null ? "page" : undefined}
           data-testid="crumb-root"
+          data-drop-root=""
           onclick={() => void setActiveFolder(null)}
         >
           Alle Notizen
@@ -680,9 +887,15 @@
           <span class="crumb-sep" aria-hidden="true">›</span>
           <button
             type="button"
-            class={["crumb", crumb.id === ui.activeFolderId && "current"]}
+            class={[
+              "crumb",
+              crumb.id === ui.activeFolderId && "current",
+              isDropHover(crumb.id) && "drop-hover",
+              isInvalidFolderTarget(crumb.id) && "drop-invalid",
+            ]}
             aria-current={crumb.id === ui.activeFolderId ? "page" : undefined}
             data-testid={`crumb-${crumb.id}`}
+            data-drop-folder-id={crumb.id}
             onclick={() => void setActiveFolder(crumb.id)}
           >
             {crumb.name}
@@ -1065,11 +1278,30 @@
                 "folder-row",
                 isSelected(folder.id) && "selected",
                 folder.color && "tinted",
+                isDropHover(folder.id) && "drop-hover",
+                isInvalidFolderTarget(folder.id) && "drop-invalid",
               ]}
               data-selected={isSelected(folder.id)}
               data-testid={`folder-row-${folder.id}`}
+              data-drop-folder-id={folder.id}
               style={folder.color ? `--folder-tint: ${folder.color}` : undefined}
             >
+              {#if !searching}
+                <button
+                  type="button"
+                  class="drag-handle"
+                  aria-label="Verschieben"
+                  title="Verschieben"
+                  data-testid={`drag-handle-folder-${folder.id}`}
+                  onpointerdown={(e) => startDrag("folder", folder.id, folder.name, e)}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="9" cy="6" r="1.5" /><circle cx="15" cy="6" r="1.5" />
+                    <circle cx="9" cy="12" r="1.5" /><circle cx="15" cy="12" r="1.5" />
+                    <circle cx="9" cy="18" r="1.5" /><circle cx="15" cy="18" r="1.5" />
+                  </svg>
+                </button>
+              {/if}
               <button
                 type="button"
                 class="folder-entry"
@@ -1164,6 +1396,22 @@
               openNoteMenu(note, e.clientX, e.clientY);
             }}
           >
+            {#if !searching}
+              <button
+                type="button"
+                class="drag-handle note-drag-handle"
+                aria-label="Verschieben"
+                title="Verschieben"
+                data-testid={`drag-handle-note-${note.id}`}
+                onpointerdown={(e) => startDrag("note", note.id, note.title, e)}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="9" cy="6" r="1.5" /><circle cx="15" cy="6" r="1.5" />
+                  <circle cx="9" cy="12" r="1.5" /><circle cx="15" cy="12" r="1.5" />
+                  <circle cx="9" cy="18" r="1.5" /><circle cx="15" cy="18" r="1.5" />
+                </svg>
+              </button>
+            {/if}
             <button
               type="button"
               class="note-card-hit"
@@ -1222,6 +1470,20 @@
       </div>
     {/if}
   </div>
+
+  {#if dragError}
+    <div class="drag-error" role="status" data-testid="drag-error">{dragError}</div>
+  {/if}
+
+  {#if drag?.active}
+    <div
+      class="drag-ghost"
+      data-testid="drag-ghost"
+      style={`left:${drag.x}px;top:${drag.y}px`}
+    >
+      {drag.label}
+    </div>
+  {/if}
 
   {#if menuFolder}
     <FolderTreeMenu
@@ -2191,5 +2453,87 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* Drag and Drop (#38): sichtbarer Griff, Ghost, Ziel-Hervorhebung. */
+  .drag-handle {
+    flex: none;
+    width: 32px;
+    min-height: 44px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: grab;
+    touch-action: none;
+    border-radius: 10px;
+  }
+  .drag-handle:hover {
+    color: var(--text);
+    background: var(--panel-2);
+  }
+  .drag-handle:active {
+    cursor: grabbing;
+  }
+  .drag-handle svg {
+    width: 18px;
+    height: 18px;
+    fill: currentColor;
+  }
+  .note-card .note-drag-handle {
+    position: absolute;
+    left: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 3;
+    min-height: 36px;
+    width: 28px;
+  }
+  .note-card {
+    position: relative;
+  }
+  .folder-row.drop-hover,
+  .crumb.drop-hover {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+    background: var(--accent-soft);
+  }
+  .folder-row.drop-invalid,
+  .crumb.drop-invalid {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .drag-ghost {
+    position: fixed;
+    z-index: 200;
+    transform: translate(12px, 12px);
+    pointer-events: none;
+    max-width: 240px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--line);
+    box-shadow: 0 12px 32px rgba(15, 22, 17, 0.22);
+    font-size: 0.8125rem;
+    font-weight: 650;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .drag-error {
+    position: fixed;
+    left: 50%;
+    bottom: 84px;
+    transform: translateX(-50%);
+    z-index: 210;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: var(--danger);
+    color: #fff;
+    font-size: 0.8125rem;
+    font-weight: 650;
+    box-shadow: 0 10px 28px rgba(15, 22, 17, 0.24);
   }
 </style>

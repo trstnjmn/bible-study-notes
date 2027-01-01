@@ -167,10 +167,10 @@ describe("Tablet (Android): drei Optionen, Einschub oben als Default (1.2)", () 
     expect(mem.store.readerOpenIn).toBe("topsheet");
   });
 
-  it("Seitenleiten-Zeilen bleiben auf dem Tablet sichtbar", () => {
+  it("Seitenleisten-Breite bleibt auf dem Tablet sichtbar, Position entfällt", () => {
     setViewport(800);
     render(BibleSettings);
-    expect(screen.getByTestId("setting-row-readerSidebarSide")).toBeTruthy();
+    expect(screen.queryByTestId("setting-row-readerSidebarSide")).toBeNull();
     expect(screen.getByTestId("setting-row-readerSidebarWidth")).toBeTruthy();
   });
 });

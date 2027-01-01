@@ -32,6 +32,19 @@ roxmltree = "0.21.3"
 tauri-plugin-dialog = "2.7.3"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# Android-Updates (address-feedback-round-3, Design D10): direkter HTTP-Client
+# für GitHub-Releases; rustls ohne festgelegten Provider (Ring wird im Modul
+# installiert), sha2/hex für die Digest-Prüfung, futures-util für den Stream.
+# reqwests `rustls-no-provider` bindet auf Android immer rustls-platform-verifier
+# ein, das eine JVM-Initialisierung verlangt und sonst abstürzt; daher werden die
+# Mozilla-Wurzelzertifikate selbst mitgegeben (tls_certs_only) und der
+# Platform-Verifier umgangen. webpki-root-certs liefert sie als fertige X.509-DER.
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+webpki-root-certs = "1"
+sha2 = "0.10"
+hex = "0.4"
+futures-util = "0.3"
 
 [dev-dependencies]
 # `tauri::test::mock_app` für die URI-Brücken-Tests (add-android-build

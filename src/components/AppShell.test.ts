@@ -8,7 +8,6 @@ import bottomNavSrc from "./BottomNav.svelte?raw";
 import noteEditorSrc from "./NoteEditorPane.svelte?raw";
 import explorerSrc from "./ExplorerPane.svelte?raw";
 import sidebarNavSrc from "./SidebarNav.svelte?raw";
-import tabStripSrc from "./TabStrip.svelte?raw";
 import { platformKind } from "../lib/api";
 import { initPlatform } from "../lib/platform.svelte";
 import {
@@ -156,12 +155,13 @@ describe("AppShell Layouts (Tasks 3.1–3.3)", () => {
     expect(screen.queryByTestId("note-editor")).toBeNull();
   });
 
-  it("zeigt bei 768px medium: obere Leiste, Explorer füllt die Fläche", () => {
+  it("zeigt bei 768px medium: Seitenleiste, Explorer füllt die Fläche", () => {
     setViewport(768);
     render(AppShell);
     const shell = document.querySelector(".app-shell")!;
     expect(shell.getAttribute("data-layout")).toBe("medium");
-    expect(screen.getByTestId("tab-nav")).toBeTruthy();
+    expect(screen.getByTestId("sidebar-nav")).toBeTruthy();
+    expect(screen.queryByTestId("tab-nav")).toBeNull();
     expect(screen.queryByTestId("bottom-nav")).toBeNull();
     // Explorer statt Liste + Editor (redesign-note-explorer D1).
     expect(screen.getByTestId("note-list")).toBeTruthy();
@@ -278,8 +278,9 @@ describe("AppShell Layouts (Tasks 3.1–3.3)", () => {
     expect(drafts[id!]).toMatchObject({
       title: "Erstentwurf",
       // Ohne importierte NWT-DB entsteht kein bibleQuote-Knoten, sondern nur
-      // der Referentext („Kurz“-Format → „Ps 1“) als gewöhnlicher Text.
-      bodyText: "Ps 1",
+      // der Referentext („Kurz“-Format → „Ps 1“) plus Standard-Trennzeichen
+      // (Issue #32) als gewöhnlicher Text.
+      bodyText: "Ps 1 ",
       dirty: false,
       loaded: true,
     });
@@ -335,10 +336,11 @@ describe("Mobile Navigation (mobile-layout Task 2.1, Issues #27/#28)", () => {
     expect(screen.queryByTestId("tab-nav")).toBeNull();
   });
 
-  it("lässt Desktop unverändert: 768px obere Leiste, 1440px Sidebar", () => {
+  it("lässt Desktop unverändert: 768px und 1440px Sidebar", () => {
     setViewport(768);
     render(AppShell);
-    expect(screen.getByTestId("tab-nav")).toBeTruthy();
+    expect(screen.getByTestId("sidebar-nav")).toBeTruthy();
+    expect(screen.queryByTestId("tab-nav")).toBeNull();
     expect(screen.queryByTestId("bottom-nav")).toBeNull();
     cleanup();
     setViewport(1440);
@@ -431,11 +433,6 @@ describe("Mobile Navigation (mobile-layout Task 2.1, Issues #27/#28)", () => {
       appShellSrc,
       '.mobile.layout-medium.reader-right[data-area="notizen"]',
       ['"main reader"', '"nav nav"'],
-    );
-    expectDeclarations(
-      appShellSrc,
-      '.mobile.layout-medium.reader-left[data-area="notizen"]',
-      ['"reader main"', '"nav nav"'],
     );
   });
 
@@ -583,7 +580,6 @@ describe("Touch- und Typografie-Regeln (Task 3.4)", () => {
     // Untere Leiste zeigt nur Icons (Nutzer-Feedback Dez 2026); die
     // Beschriftung bleibt als aria-label/title erhalten.
     expectDeclarations(bottomNavSrc, ".nav-label", ["display: none"]);
-    expectDeclarations(tabStripSrc, ".nav-item", ["min-width: 44px"]);
     expectMediaDeclarations(explorerSrc, ".icon-btn", ["width: 44px", "height: 44px"]);
     expectMediaDeclarations(noteEditorSrc, ".icon-btn", ["width: 44px", "height: 44px"]);
     expectMediaDeclarations(noteEditorSrc, ".btn-save", ["height: 44px"]);
@@ -1184,10 +1180,6 @@ describe("Desktop-Gitter und Vollbreiten-Editor (redesign-note-explorer D1)", ()
     expectDeclarations(appShellSrc, ".layout-expanded.reader-right", [
       "var(--nav-w) 1fr var(--reader-w)",
       '"nav main reader"',
-    ]);
-    expectDeclarations(appShellSrc, ".layout-expanded.reader-left", [
-      "var(--reader-w) var(--nav-w) 1fr",
-      '"reader nav main"',
     ]);
   });
 

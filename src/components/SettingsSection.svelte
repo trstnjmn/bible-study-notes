@@ -55,7 +55,6 @@
    */
   const PHONE_INEFFECTIVE_KEYS = new Set([
     "readerOpenIn",
-    "readerSidebarSide",
     "readerSidebarWidth",
   ]);
   function visibleOnPhone(entry: CatalogEntry): boolean {
@@ -66,11 +65,9 @@
     searching ? searchSettings(query, platform()).filter(visibleOnPhone) : [],
   );
 
-  /** Kartenliste im Compact-Layout: Desktop-Gruppen unter Android ausblenden
-   *  (add-android-build Task 2.3); dieselbe Regel wie in groupsBySection. */
-  const visibleGroups = $derived(
-    SETTINGS_GROUPS.filter((g) => platform() === "desktop" || !g.desktopOnly),
-  );
+  /** Kartenliste im Compact-Layout: alle Gruppen sind auf Desktop und
+   *  Android sichtbar (Updates seit address-feedback-round-3 auch mobil). */
+  const visibleGroups = $derived(SETTINGS_GROUPS);
 
   /** Schmalere Side-Labels laut Mockup (Katalog-Namen sind länger). */
   const SIDE_LABELS: Record<GroupId, string> = {
@@ -118,8 +115,6 @@
     topsheet: "Einschub oben",
     sidebar: "Seitenleiste",
     popup: "Popup",
-    left: "Links",
-    right: "Rechts",
     reference: "Nur Bibelstelle",
     reference_quote: "Stelle + Zitat",
     ask: "Jedes Mal fragen",
@@ -310,11 +305,24 @@
         {/if}
       {:else}
         {#each visibleGroups as group (group.id)}
-          <div class="ms-card" data-testid={`phone-card-${group.id}`}>
-            <button type="button" class="ms-head ms-head-btn" data-testid={`phone-head-${group.id}`} onclick={() => openGroup(group.id)}>
+          <div
+            class="ms-card"
+            data-testid={`phone-card-${group.id}`}
+            role="button"
+            tabindex="0"
+            aria-label={group.label}
+            onclick={() => openGroup(group.id)}
+            onkeydown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                openGroup(group.id);
+              }
+            }}
+          >
+            <div class="ms-head" data-testid={`phone-head-${group.id}`}>
               {group.label}
               <svg class="ico ico-sm ms-head-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
-            </button>
+            </div>
             {#each previewEntries(group.id) as entry (entry.key)}
               <div class="ms-row">
                 <div class="ms-main">

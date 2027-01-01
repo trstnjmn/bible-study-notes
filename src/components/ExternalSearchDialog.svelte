@@ -46,11 +46,21 @@
   function onKeydown(e: KeyboardEvent): void {
     if (e.key === "Escape" && !busy) onCancel();
   }
+
+  function onScrimClick(e: MouseEvent): void {
+    if (e.target === e.currentTarget && !busy) onCancel();
+  }
 </script>
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="search-scrim" data-testid="external-search-dialog">
+<!-- svelte-ignore a11y_click_events_have_key_events -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="search-scrim"
+  data-testid="external-search-dialog"
+  onclick={onScrimClick}
+>
   <div
     class="search-sheet"
     role="dialog"

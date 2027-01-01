@@ -19,14 +19,12 @@ import { isTauri } from "@tauri-apps/api/core";
 import { settingsGet, settingsSet } from "./api";
 
 export type ReaderOpenIn = "auto" | "sidebar" | "popup" | "topsheet";
-export type ReaderSidebarSide = "left" | "right";
 export type InsertDefault = "reference" | "reference_quote" | "ask";
 export type QuoteStyle = "block" | "italic" | "paragraph";
 export type ReferenceFormat = "kurz" | "lang";
 
 export interface SettingsState {
   readerOpenIn: ReaderOpenIn;
-  readerSidebarSide: ReaderSidebarSide;
   readerSidebarWidth: number;
   highlightReferences: boolean;
   directOnUniqueMatch: boolean;
@@ -42,12 +40,12 @@ export interface SettingsState {
   autosave: boolean;
   importPreview: boolean;
   autoUpdateCheck: boolean;
+  insertSuffix: string;
 }
 
 /** Dokumentierte Defaults — identisch mit der Rust-Registry. */
 export const SETTINGS_DEFAULTS: SettingsState = {
   readerOpenIn: "auto",
-  readerSidebarSide: "right",
   readerSidebarWidth: 312,
   highlightReferences: true,
   directOnUniqueMatch: true,
@@ -65,6 +63,7 @@ export const SETTINGS_DEFAULTS: SettingsState = {
   autosave: true,
   importPreview: true,
   autoUpdateCheck: true,
+  insertSuffix: " ",
 };
 
 /** Slider-/Eingabebereiche (Rust-Validierer: readerSidebarWidth, suggestionTriggerLength). */
@@ -72,6 +71,15 @@ export const SIDEBAR_WIDTH_MIN = 240;
 export const SIDEBAR_WIDTH_MAX = 480;
 export const TRIGGER_LENGTH_MIN = 3;
 export const TRIGGER_LENGTH_MAX = 5;
+export const INSERT_SUFFIX_MAX = 8;
+
+/** Gültig sind 1–8 Zeichen; alles andere (inkl. leer) ist ungültig. */
+export function normalizeInsertSuffix(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const chars = Array.from(v);
+  if (chars.length < 1 || chars.length > INSERT_SUFFIX_MAX) return undefined;
+  return v;
+}
 
 // --- Zustand ---------------------------------------------------------------
 
@@ -90,7 +98,6 @@ function tauriAdapter(): SettingsAdapter {
       const s = await settingsGet();
       return {
         readerOpenIn: s.readerOpenIn,
-        readerSidebarSide: s.readerSidebarSide,
         readerSidebarWidth: s.readerSidebarWidth,
         highlightReferences: s.highlightReferences,
         directOnUniqueMatch: s.directOnUniqueMatch,
@@ -106,6 +113,7 @@ function tauriAdapter(): SettingsAdapter {
         autosave: s.autosave,
         importPreview: s.importPreview,
         autoUpdateCheck: s.autoUpdateCheck,
+        insertSuffix: s.insertSuffix,
       };
     },
     async save(key, value) {
@@ -178,8 +186,6 @@ export function sanitize(input: Partial<SettingsState>): Partial<SettingsState> 
     ["auto", "sidebar", "popup", "topsheet"] as const,
   );
   if (readerOpenIn) out.readerOpenIn = readerOpenIn;
-  const readerSidebarSide = oneOf(input.readerSidebarSide, ["left", "right"] as const);
-  if (readerSidebarSide) out.readerSidebarSide = readerSidebarSide;
   const readerSidebarWidth = intInRange(input.readerSidebarWidth, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX);
   if (readerSidebarWidth !== undefined) out.readerSidebarWidth = readerSidebarWidth;
   const highlightReferences = bool(input.highlightReferences);
@@ -212,6 +218,8 @@ export function sanitize(input: Partial<SettingsState>): Partial<SettingsState> 
   if (importPreview !== undefined) out.importPreview = importPreview;
   const autoUpdateCheck = bool(input.autoUpdateCheck);
   if (autoUpdateCheck !== undefined) out.autoUpdateCheck = autoUpdateCheck;
+  const insertSuffix = normalizeInsertSuffix(input.insertSuffix);
+  if (insertSuffix !== undefined) out.insertSuffix = insertSuffix;
   return out;
 }
 

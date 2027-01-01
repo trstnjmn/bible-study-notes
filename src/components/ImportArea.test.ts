@@ -18,11 +18,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import ImportArea from "./ImportArea.svelte";
+import PasteNoteDialog from "./PasteNoteDialog.svelte";
 import { open } from "@tauri-apps/plugin-dialog";
 import { backend, foldersState, notes, refreshFolders, refreshNotes, refreshTags } from "../lib/state.svelte";
 import { resetSettings, setBool } from "../lib/settings.svelte";
-import { resetAppStatus } from "../lib/status.svelte";
-import { importFlow, resetImportFlow } from "../lib/importFlow.svelte";
+import { appStatus, resetAppStatus } from "../lib/status.svelte";
+import { importFlow, openImportDialog, resetImportFlow } from "../lib/importFlow.svelte";
 import {
   detectImportKind,
   genericImportCommit,
@@ -123,6 +124,7 @@ function chooseFile(path: string): void {
 /** Mountet den Import-Bereich. */
 async function mountArea(): Promise<void> {
   render(ImportArea);
+  render(PasteNoteDialog);
   await screen.findByTestId("import-area");
 }
 
@@ -334,7 +336,8 @@ describe("MWB-Import (10.4)", () => {
     mwbCommitMock.mockResolvedValue({ noteCount: 2 });
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-mwb-btn"));
+    detectKindMock.mockResolvedValue("mwb");
+    await fireEvent.click(screen.getByTestId("import-generic-btn"));
     const dialog = await screen.findByTestId("mwb-dialog");
     expect(dialog).toBeTruthy();
     expect(screen.getByTestId("mwb-selected-count").textContent).toBe(
@@ -371,7 +374,8 @@ describe("MWB-Import (10.4)", () => {
     mwbCommitMock.mockResolvedValue({ noteCount: 1 });
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-mwb-btn"));
+    detectKindMock.mockResolvedValue("mwb");
+    await fireEvent.click(screen.getByTestId("import-generic-btn"));
     await screen.findByTestId("mwb-dialog");
     const toggle = await screen.findByTestId("mwb-toggle-all");
     // Alle vorausgewählt → Knopf bietet „Alle abwählen" an.
@@ -420,7 +424,8 @@ describe("MWB-Import (10.4)", () => {
     mwbCommitMock.mockResolvedValue({ noteCount: 1 });
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-mwb-btn"));
+    detectKindMock.mockResolvedValue("mwb");
+    await fireEvent.click(screen.getByTestId("import-generic-btn"));
     await screen.findByTestId("mwb-dialog");
 
     // Woche 1 und 3 abwählen, Titel von Woche 1 löschen (nur Leerzeichen).
@@ -440,7 +445,8 @@ describe("MWB-Import (10.4)", () => {
     mwbPreviewMock.mockResolvedValue(MWB_PREVIEW);
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-mwb-btn"));
+    detectKindMock.mockResolvedValue("mwb");
+    await fireEvent.click(screen.getByTestId("import-generic-btn"));
     await screen.findByTestId("mwb-dialog");
     for (const id of [1, 2, 3]) {
       await fireEvent.click(
@@ -461,7 +467,8 @@ describe("MWB-Import (10.4)", () => {
     mwbCommitMock.mockResolvedValue({ noteCount: 3 });
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-mwb-btn"));
+    detectKindMock.mockResolvedValue("mwb");
+    await fireEvent.click(screen.getByTestId("import-generic-btn"));
     await screen.findByTestId("mwb-dialog");
     expect(screen.getByTestId("mwb-compact-summary").textContent).toBe(
       "Arbeitsheft-EPUB · 3 Wochen",
@@ -482,7 +489,8 @@ describe("MWB-Import (10.4)", () => {
     mwbCommitMock.mockResolvedValue({ noteCount: 3 });
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-mwb-btn"));
+    detectKindMock.mockResolvedValue("mwb");
+    await fireEvent.click(screen.getByTestId("import-generic-btn"));
     await screen.findByTestId("mwb-dialog");
 
     // Woche 2 ist bereits importiert: abgewählt, deaktiviert und mit
@@ -539,7 +547,8 @@ describe("MWB-Import (10.4)", () => {
     mwbCommitMock.mockResolvedValue({ noteCount: 2 });
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-mwb-btn"));
+    detectKindMock.mockResolvedValue("mwb");
+    await fireEvent.click(screen.getByTestId("import-generic-btn"));
     await screen.findByTestId("mwb-dialog");
     expect(screen.getByTestId("mwb-compact-summary").textContent).toBe(
       "Arbeitsheft-EPUB · 2 Wochen",
@@ -562,7 +571,8 @@ describe("MWB-Import (10.4)", () => {
     );
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-mwb-btn"));
+    detectKindMock.mockResolvedValue("mwb");
+    await fireEvent.click(screen.getByTestId("import-generic-btn"));
     const banner = await screen.findByTestId("import-error");
     expect(banner.textContent).toContain("keine Wochen erkannt");
     expect(screen.queryByTestId("mwb-dialog")).toBeNull();
@@ -750,7 +760,8 @@ describe("Formaterkennung + Gesamtnotiz (Issue #17)", () => {
     mwbCommitSingleMock.mockResolvedValue({ noteCount: 1 });
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-mwb-btn"));
+    detectKindMock.mockResolvedValue("mwb");
+    await fireEvent.click(screen.getByTestId("import-generic-btn"));
     await screen.findByTestId("mwb-dialog");
 
     const toggle = screen.getByTestId("mwb-single-note") as HTMLInputElement;
@@ -819,7 +830,8 @@ describe("Formaterkennung + Gesamtnotiz (Issue #17)", () => {
     mwbPreviewMock.mockResolvedValue(MWB_PREVIEW);
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-mwb-btn"));
+    detectKindMock.mockResolvedValue("mwb");
+    await fireEvent.click(screen.getByTestId("import-generic-btn"));
     await screen.findByTestId("mwb-dialog");
 
     await fireEvent.click(
@@ -839,7 +851,7 @@ describe("Text einfügen (10.7)", () => {
   it("ohne Text bleibt „Notiz anlegen“ deaktiviert — es entsteht keine Notiz", async () => {
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-paste-btn"));
+    openImportDialog("paste");
     await screen.findByTestId("paste-dialog");
     const confirm = screen.getByTestId("paste-confirm") as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
@@ -850,7 +862,7 @@ describe("Text einfügen (10.7)", () => {
     const createSpy = vi.spyOn(backend, "createNote");
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-paste-btn"));
+    openImportDialog("paste");
     const dialog = await screen.findByTestId("paste-dialog");
     expect(dialog).toBeTruthy();
 
@@ -886,7 +898,7 @@ describe("Text einfügen (10.7)", () => {
     const createSpy = vi.spyOn(backend, "createNote");
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-paste-btn"));
+    openImportDialog("paste");
     await screen.findByTestId("paste-dialog");
     const tagBtn = screen.getByTestId(`paste-tag-${tag.id}`);
     expect(tagBtn.getAttribute("aria-pressed")).toBe("false");
@@ -908,7 +920,7 @@ describe("Text einfügen (10.7)", () => {
     const createSpy = vi.spyOn(backend, "createNote");
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-paste-btn"));
+    openImportDialog("paste");
     await screen.findByTestId("paste-dialog");
     const textarea = screen.getByTestId("paste-textarea") as HTMLTextAreaElement;
     await typeInto(textarea, "Erster Absatz\nZweiter Absatz");
@@ -926,7 +938,7 @@ describe("Text einfügen (10.7)", () => {
   it("Abbrechen wirft den Text weg, ohne eine Notiz anzulegen", async () => {
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-paste-btn"));
+    openImportDialog("paste");
     await screen.findByTestId("paste-dialog");
     const textarea = screen.getByTestId("paste-textarea") as HTMLTextAreaElement;
     await typeInto(textarea, "Wird nicht gespeichert");
@@ -949,7 +961,7 @@ describe("Text einfügen (10.7)", () => {
     });
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-paste-btn"));
+    openImportDialog("paste");
     await screen.findByTestId("paste-dialog");
     const textarea = screen.getByTestId("paste-textarea") as HTMLTextAreaElement;
     await vi.waitFor(() =>
@@ -964,7 +976,7 @@ describe("Text einfügen (10.7)", () => {
   it("ohne Zwischenablage-Zugriff bleibt das Feld leer und speicherbar erst mit Text", async () => {
     // jsdom von Haus aus ohne Clipboard: optionales Lesen darf nicht werfen.
     await mountArea();
-    await fireEvent.click(screen.getByTestId("import-paste-btn"));
+    openImportDialog("paste");
     await screen.findByTestId("paste-dialog");
     const textarea = screen.getByTestId("paste-textarea") as HTMLTextAreaElement;
     expect(textarea.value).toBe("");
@@ -980,7 +992,8 @@ describe("Zielordner beim Import (5.1)", () => {
     mwbPreviewMock.mockResolvedValue(MWB_PREVIEW);
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-mwb-btn"));
+    detectKindMock.mockResolvedValue("mwb");
+    await fireEvent.click(screen.getByTestId("import-generic-btn"));
     await screen.findByTestId("mwb-dialog");
     expect(screen.getByTestId("folder-picker-section")).toBeTruthy();
     // Standard ist die Wurzel; der Commit trägt bis zur Wahl `null`.
@@ -997,7 +1010,8 @@ describe("Zielordner beim Import (5.1)", () => {
     mwbCommitMock.mockResolvedValue({ noteCount: 3 });
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-mwb-btn"));
+    detectKindMock.mockResolvedValue("mwb");
+    await fireEvent.click(screen.getByTestId("import-generic-btn"));
     await screen.findByTestId("mwb-dialog");
     const row = screen.getByTestId(`picker-${folder.id}`);
     expect(row.getAttribute("aria-selected")).toBe("false");
@@ -1023,7 +1037,8 @@ describe("Zielordner beim Import (5.1)", () => {
     mwbCommitSingleMock.mockResolvedValue({ noteCount: 1 });
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-mwb-btn"));
+    detectKindMock.mockResolvedValue("mwb");
+    await fireEvent.click(screen.getByTestId("import-generic-btn"));
     await screen.findByTestId("mwb-dialog");
     await fireEvent.click(screen.getByTestId("picker-new"));
     await typeInto(screen.getByTestId("picker-new-name"), "Neue Studies");
@@ -1081,7 +1096,7 @@ describe("Zielordner beim Import (5.1)", () => {
     const createSpy = vi.spyOn(backend, "createNote");
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-paste-btn"));
+    openImportDialog("paste");
     await screen.findByTestId("paste-dialog");
     expect(screen.getByTestId("folder-picker-section")).toBeTruthy();
     await fireEvent.click(screen.getByTestId(`picker-${folder.id}`));
@@ -1119,7 +1134,8 @@ describe("Zielordner beim Import (5.1)", () => {
     mwbPreviewMock.mockResolvedValue(MWB_PREVIEW);
     await mountArea();
 
-    await fireEvent.click(screen.getByTestId("import-mwb-btn"));
+    detectKindMock.mockResolvedValue("mwb");
+    await fireEvent.click(screen.getByTestId("import-generic-btn"));
     await screen.findByTestId("mwb-dialog");
     await fireEvent.click(screen.getByTestId(`picker-${folder.id}`));
     expect(importFlow.importFolderId).toBe(folder.id);
@@ -1132,7 +1148,8 @@ describe("Zielordner beim Import (5.1)", () => {
     await fireEvent.click(screen.getByTestId("mwb-cancel"));
 
     // Erneutes Öffnen: „Ohne Ordner“ wieder vorausgewählt.
-    await fireEvent.click(screen.getByTestId("import-mwb-btn"));
+    detectKindMock.mockResolvedValue("mwb");
+    await fireEvent.click(screen.getByTestId("import-generic-btn"));
     await screen.findByTestId("mwb-dialog");
     expect(importFlow.importFolderId).toBeNull();
     expect(screen.getByTestId("picker-root").getAttribute("aria-selected")).toBe(
@@ -1141,5 +1158,38 @@ describe("Zielordner beim Import (5.1)", () => {
     expect(
       screen.getByTestId(`picker-${folder.id}`).getAttribute("aria-selected"),
     ).toBe("false");
+  });
+});
+describe("Import-Seite nach Feedback Runde 3 (#35/#36)", () => {
+  it("bietet keinen Arbeitsheft- und keinen Einfügen-Einstieg, kombiniert EPUB/RTF", async () => {
+    await mountArea();
+    expect(screen.queryByTestId("import-mwb-btn")).toBeNull();
+    expect(screen.queryByTestId("import-paste-btn")).toBeNull();
+    expect(screen.queryByTestId("import-card-mwb")).toBeNull();
+    expect(screen.queryByTestId("import-card-paste")).toBeNull();
+    expect(screen.getByTestId("import-card-generic").textContent).toContain(
+      "Epub / RTF importieren",
+    );
+  });
+
+  it("blendet die NWT-Karte mit vorhandener Bibel aus und zeigt Status unten", async () => {
+    appStatus.hasBible = true;
+    appStatus.bibleImportedAt = "2026-12-01T10:00:00Z";
+    await mountArea();
+    expect(screen.queryByTestId("import-card-nwt")).toBeNull();
+    const bottom = screen.getByTestId("import-status-nwt-bottom");
+    expect(bottom.textContent).toContain("NWT-Datenbank");
+    expect(screen.getByTestId("delete-nwt-btn")).toBeTruthy();
+  });
+
+  it("NWT löschen fragt nach; Abbrechen lässt die Bibel unverändert", async () => {
+    appStatus.hasBible = true;
+    appStatus.bibleImportedAt = "2026-12-01T10:00:00Z";
+    await mountArea();
+    await fireEvent.click(screen.getByTestId("delete-nwt-btn"));
+    expect(screen.getByTestId("delete-nwt-dialog")).toBeTruthy();
+    await fireEvent.click(screen.getByTestId("delete-nwt-cancel"));
+    expect(screen.queryByTestId("delete-nwt-dialog")).toBeNull();
+    expect(appStatus.hasBible).toBe(true);
   });
 });

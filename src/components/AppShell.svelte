@@ -9,9 +9,7 @@
     readerSurfaceFor,
     readerSidebarWidthPx,
   } from "../lib/reading.svelte";
-  import { settings } from "../lib/settings.svelte";
   import SidebarNav from "./SidebarNav.svelte";
-  import TabStrip from "./TabStrip.svelte";
   import BottomNav from "./BottomNav.svelte";
   import ExplorerPane from "./ExplorerPane.svelte";
   import NoteEditorPane from "./NoteEditorPane.svelte";
@@ -23,6 +21,7 @@
   import DeleteNoteDialog from "./DeleteNoteDialog.svelte";
   import DeleteFolderDialog from "./DeleteFolderDialog.svelte";
   import TagManagerDialog from "./TagManagerDialog.svelte";
+  import PasteNoteDialog from "./PasteNoteDialog.svelte";
 
   // Layout wird bei Resize/Orientierung neu berechnet (Task 3.1/3.5).
   onMount(() => {
@@ -115,11 +114,7 @@
     mobile && keyboardOpen && "keyboard-open",
     surface === "topsheet" && "reader-top",
     collapsed && "nav-collapsed",
-    surface === "sidebar"
-      ? settings.readerSidebarSide === "left"
-        ? "reader-left"
-        : "reader-right"
-      : "",
+    surface === "sidebar" && "reader-right",
   ]}
   style={shellStyle}
   data-layout={layout}
@@ -128,10 +123,8 @@
 >
   {#if mobile || layout === "compact"}
     <BottomNav />
-  {:else if layout === "expanded"}
-    <SidebarNav />
   {:else}
-    <TabStrip />
+    <SidebarNav />
   {/if}
 
   {#if ui.activeArea === "notizen"}
@@ -169,6 +162,9 @@
   <DeleteNoteDialog />
   <DeleteFolderDialog />
   <TagManagerDialog />
+  <!-- Text-einfügen-Dialog global (Import-Seite hat keinen Einstieg mehr,
+       Einstellungen öffnen ihn weiterhin). -->
+  <PasteNoteDialog />
 </div>
 
 <style>
@@ -193,13 +189,11 @@
     grid-template-areas: "nav main";
   }
 
-  /* Obere Navigationsleiste + Hauptfläche (medium) */
+  /* Seiten-Navigation + Hauptfläche (medium) — Nav nie oben (Issue #37). */
   .layout-medium {
-    grid-template-columns: 1fr;
-    grid-template-rows: 56px 1fr;
-    grid-template-areas:
-      "nav nav"
-      "main main";
+    grid-template-columns: var(--nav-w) 1fr;
+    grid-template-rows: 1fr;
+    grid-template-areas: "nav main";
   }
 
   /* Einzelpane + untere Leiste (compact) */
@@ -219,21 +213,9 @@
     grid-template-columns: var(--nav-w) 1fr var(--reader-w);
     grid-template-areas: "nav main reader";
   }
-  .layout-expanded.reader-left {
-    grid-template-columns: var(--reader-w) var(--nav-w) 1fr;
-    grid-template-areas: "reader nav main";
-  }
   .layout-medium.reader-right {
-    grid-template-columns: 1fr var(--reader-w);
-    grid-template-areas:
-      "nav nav"
-      "main reader";
-  }
-  .layout-medium.reader-left {
-    grid-template-columns: var(--reader-w) 1fr;
-    grid-template-areas:
-      "nav nav"
-      "reader main";
+    grid-template-columns: var(--nav-w) 1fr var(--reader-w);
+    grid-template-areas: "nav main reader";
   }
 
   /* --- Mobil (mobile-layout D2/D3) ----------------------------------------
@@ -263,14 +245,6 @@
     grid-template-rows: 1fr auto;
     grid-template-areas:
       "main reader"
-      "nav nav";
-  }
-  .mobile.layout-medium.reader-left[data-area="notizen"],
-  .mobile.layout-expanded.reader-left[data-area="notizen"] {
-    grid-template-columns: var(--reader-w) 1fr;
-    grid-template-rows: 1fr auto;
-    grid-template-areas:
-      "reader main"
       "nav nav";
   }
   /* Offene Soft-Tastatur (Nutzer-Wunsch Dez 2026): die untere Leiste sitzt

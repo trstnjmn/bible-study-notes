@@ -19,6 +19,17 @@ export function extractVersions(texts: {
 export function findMismatches(v: ExtractedVersions): string[];
 
 /**
+ * Android-Versions-Prüfung für `tauri.properties` (gitignoret; fehlt die
+ * Datei, gilt die Prüfung als bestanden). versionName muss zur App-Version
+ * passen, versionCode nach der Tauri-Formel
+ * `major*1000000 + minor*1000 + patch`. Leer = ok.
+ */
+export function checkAndroidProperties(input: {
+  version: string | null;
+  properties: string | null;
+}): string[];
+
+/**
  * Strukturelle Prüfung von src/lib/version.ts (kein Literal, aber
  * `__APP_VERSION__`-Define). Leer = ok.
  */

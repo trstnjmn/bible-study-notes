@@ -27,8 +27,8 @@
   import { onMount } from "svelte";
   import { setActiveArea } from "../lib/state.svelte";
   import { currentLayout } from "../lib/layout.svelte";
-  import { settings } from "../lib/settings.svelte";
   import { appStatus } from "../lib/status.svelte";
+  import { settings } from "../lib/settings.svelte";
   import { formatReference, type ReferenceBody } from "../lib/referenceEngine";
   import { bibleVerseText } from "../lib/api";
   import { insertBibleReference } from "../lib/noteEditor.svelte";
@@ -44,7 +44,6 @@
 
   const layout = $derived(currentLayout());
   const kind = $derived(readerSurfaceFor(layout));
-  const side = $derived(settings.readerSidebarSide);
 
   // --- Vers-Text der aktiven Stelle ----------------------------------------
   let verseText = $state<string | null>(null);
@@ -441,7 +440,7 @@
       class="rs rs-sidebar"
       data-testid="reader-surface"
       data-surface="sidebar"
-      data-side={side}
+      data-side="right"
     >
       {@render content()}
     </aside>
@@ -462,7 +461,7 @@
       class="rs rs-sidesheet"
       data-testid="reader-surface"
       data-surface="sidesheet"
-      data-side={side}
+      data-side="right"
     >
       {@render content()}
     </aside>
@@ -728,10 +727,6 @@
     border-left: 1px solid var(--line);
     position: relative;
   }
-  .rs-sidebar[data-side="left"] {
-    border-left: 0;
-    border-right: 1px solid var(--line);
-  }
 
   /* --- Side-Sheet: Overlay von der konfigurierten Seite --------------------- */
   .rs-scrim {
@@ -752,10 +747,6 @@
   .rs-sidesheet[data-side="right"] {
     right: 0;
     border-left: 1px solid var(--line);
-  }
-  .rs-sidesheet[data-side="left"] {
-    left: 0;
-    border-right: 1px solid var(--line);
   }
 
   /* --- Top-Sheet: Einschub von oben (Handy erzwungen, Tablet-Default) ------

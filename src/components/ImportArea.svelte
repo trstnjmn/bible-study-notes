@@ -9,17 +9,44 @@
   import {
     importFlow,
     startNwtImport,
-    startMwbImport,
     startGenericImport,
-    openImportDialog,
     dismissImportMessages,
   } from "../lib/importFlow.svelte";
-  import { appStatus } from "../lib/status.svelte";
+  import { appStatus, refreshAppStatus } from "../lib/status.svelte";
+  import { bibleDelete } from "../lib/api";
+  import { closeReader } from "../lib/reading.svelte";
   import ImportHint from "./ImportHint.svelte";
   import NwtImportDialog from "./NwtImportDialog.svelte";
   import MwbImportDialog from "./MwbImportDialog.svelte";
   import GenericImportDialog from "./GenericImportDialog.svelte";
-  import PasteNoteDialog from "./PasteNoteDialog.svelte";
+  import DeleteNwtDialog from "./DeleteNwtDialog.svelte";
+
+  let deleteOpen = $state(false);
+  let deleteBusy = $state(false);
+
+  async function confirmDeleteNwt(): Promise<void> {
+    if (deleteBusy) return;
+    deleteBusy = true;
+    try {
+      await bibleDelete();
+      closeReader();
+      appStatus.hasBible = false;
+      appStatus.bibleImportedAt = null;
+      await refreshAppStatus();
+      deleteOpen = false;
+      importFlow.error = null;
+      importFlow.success = "NWT-Datenbank gelöscht.";
+    } catch (e) {
+      importFlow.error =
+        typeof e === "string" && e.trim()
+          ? e
+          : e instanceof Error && e.message.trim()
+            ? e.message
+            : "Die NWT-Datenbank konnte nicht gelöscht werden.";
+    } finally {
+      deleteBusy = false;
+    }
+  }
 
   function formatDate(iso: string | null): string {
     if (!iso) return "—";
@@ -64,22 +91,19 @@
     </div>
   {/if}
 
-  <!-- lokaler Stand -->
+  <!-- lokaler Stand (NWT-Status wandert bei Import ans Seitenende) -->
   <div class="status-card" data-testid="import-status">
-    <div class="status-row" data-testid="import-status-nwt">
-      <div class="status-main">
-        <div class="status-label">NWT-Datenbank</div>
-        <div class="status-desc">
-          {#if appStatus.hasBible}
-            Importiert am {formatDate(appStatus.bibleImportedAt)} — offline
-            auf diesem Gerät gespeichert.
-          {:else}
+    {#if !appStatus.hasBible}
+      <div class="status-row" data-testid="import-status-nwt">
+        <div class="status-main">
+          <div class="status-label">NWT-Datenbank</div>
+          <div class="status-desc">
             Noch nicht importiert.
             <ImportHint kind="bible" compact />
-          {/if}
+          </div>
         </div>
       </div>
-    </div>
+    {/if}
     <div class="status-row" data-testid="import-status-mwb">
       <div class="status-main">
         <div class="status-label">Arbeitsheft-Notizen</div>
@@ -96,43 +120,31 @@
   </div>
 
   <!-- Aktionen -->
-  <div class="action-card" data-testid="import-card-nwt">
-    <div class="action-head">Neue Bibel-Datei (NWT)</div>
-    <p class="action-desc">
-      Wähle deine NWT-Datei (EPUB). Die App prüft genau 66 Bücher und 1.189
-      Kapitel, bevor sie die Bibel-Datenbank schreibt. Eine vorhandene
-      Datenbank wird erst nach erfolgreicher Prüfung ersetzt.
-    </p>
-    <button
-      type="button"
-      class="btn btn-primary action-btn"
-      data-testid="import-nwt-btn"
-      onclick={startNwtImport}>Datei wählen …</button
-    >
-  </div>
-
-  <div class="action-card" data-testid="import-card-mwb">
-    <div class="action-head">Arbeitsheft (MWB)</div>
-    <p class="action-desc">
-      Wähle ein EPUB mit Wochenbeiträgen. In der Vorschau bestimmst du,
-      welche Wochen als bearbeitbare Notizen der Kategorie „Arbeitsheft"
-      angelegt werden.
-    </p>
-    <button
-      type="button"
-      class="btn btn-primary action-btn"
-      data-testid="import-mwb-btn"
-      onclick={startMwbImport}>Datei wählen …</button
-    >
-  </div>
+  {#if !appStatus.hasBible}
+    <div class="action-card" data-testid="import-card-nwt">
+      <div class="action-head">Neue Bibel-Datei (NWT)</div>
+      <p class="action-desc">
+        Wähle deine NWT-Datei (EPUB). Die App prüft genau 66 Bücher und 1.189
+        Kapitel, bevor sie die Bibel-Datenbank schreibt. Eine vorhandene
+        Datenbank wird erst nach erfolgreicher Prüfung ersetzt.
+      </p>
+      <button
+        type="button"
+        class="btn btn-primary action-btn"
+        data-testid="import-nwt-btn"
+        onclick={startNwtImport}>Datei wählen …</button
+      >
+    </div>
+  {/if}
 
   <div class="action-card" data-testid="import-card-generic">
-    <div class="action-head">Eigene EPUB- oder RTF-Datei</div>
+    <div class="action-head">Epub / RTF importieren</div>
     <p class="action-desc">
-      Wähle ein beliebiges EPUB oder eine RTF-Datei. Die App wandelt jedes
-      Inhaltsdokument (bei RTF: die Datei) in eine bearbeitbare Notiz um —
-      Überschriften, Listen, fett/kursiv und Zitate bleiben erhalten. In der
-      Vorschau bestimmst du die Dokumente und kannst eine Kategorie zuweisen.
+      Wähle ein beliebiges EPUB oder eine RTF-Datei — Arbeitshefte werden
+      automatisch erkannt. Die App wandelt jedes Inhaltsdokument (bei RTF:
+      die Datei) in eine bearbeitbare Notiz um — Überschriften, Listen,
+      fett/kursiv und Zitate bleiben erhalten. In der Vorschau bestimmst du
+      die Dokumente und kannst eine Kategorie zuweisen.
     </p>
     <button
       type="button"
@@ -142,25 +154,39 @@
     >
   </div>
 
-  <div class="action-card" data-testid="import-card-paste">
-    <div class="action-head">Text einfügen</div>
-    <p class="action-desc">
-      Fügt unformatierten Text – auch aus RTF/JWPUB – als bearbeitbare
-      Notiz ein. Bibelstellen im Text werden erkannt und sind anklickbar.
-    </p>
-    <button
-      type="button"
-      class="btn btn-primary action-btn"
-      data-testid="import-paste-btn"
-      onclick={() => openImportDialog("paste")}>Text einfügen …</button
-    >
-  </div>
+  {#if appStatus.hasBible}
+    <!-- Issue #35/#36: NWT-Status und Löschen ganz unten. -->
+    <div class="status-card status-nwt-bottom" data-testid="import-status-nwt-bottom">
+      <div class="status-row" data-testid="import-status-nwt">
+        <div class="status-main">
+          <div class="status-label">NWT-Datenbank</div>
+          <div class="status-desc">
+            Importiert am {formatDate(appStatus.bibleImportedAt)} — offline
+            auf diesem Gerät gespeichert.
+          </div>
+        </div>
+        <button
+          type="button"
+          class="btn btn-outline btn-sm delete-nwt-btn"
+          data-testid="delete-nwt-btn"
+          onclick={() => (deleteOpen = true)}>NWT löschen</button
+        >
+      </div>
+    </div>
+  {/if}
 
   <!-- Import-Dialoge (geteilter Zustand über importFlow) -->
   <NwtImportDialog />
   <MwbImportDialog />
   <GenericImportDialog />
-  <PasteNoteDialog />
+  <DeleteNwtDialog
+    open={deleteOpen}
+    busy={deleteBusy}
+    onCancel={() => {
+      if (!deleteBusy) deleteOpen = false;
+    }}
+    onConfirm={confirmDeleteNwt}
+  />
 </section>
 
 <style>
@@ -269,5 +295,16 @@
     min-height: 44px;
     padding: 0 18px;
     border-radius: 12px;
+  }
+  .status-nwt-bottom {
+    margin-top: 4px;
+  }
+  .status-nwt-bottom .status-row {
+    align-items: center;
+    justify-content: space-between;
+  }
+  .delete-nwt-btn {
+    flex: none;
+    min-height: 40px;
   }
 </style>

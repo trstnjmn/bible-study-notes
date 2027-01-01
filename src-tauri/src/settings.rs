@@ -118,13 +118,6 @@ fn registry() -> BTreeMap<&'static str, SettingSpec> {
         },
     );
     m.insert(
-        "readerSidebarSide",
-        SettingSpec {
-            default: "\"right\"",
-            validate: one_of(&["left", "right"], "Seitenleisten-Position"),
-        },
-    );
-    m.insert(
         "readerSidebarWidth",
         SettingSpec {
             default: "312",
@@ -166,6 +159,29 @@ fn registry() -> BTreeMap<&'static str, SettingSpec> {
                 &["reference", "reference_quote", "ask"],
                 "Standard beim Einfügen",
             ),
+        },
+    );
+    m.insert(
+        "insertSuffix",
+        SettingSpec {
+            default: "\" \"",
+            validate: Box::new(|v: &str| {
+                // Gespeicherte Werte kommen JSON-kodiert (mit Anführungszeichen),
+                // IPC-/Backup-Werte als roher String — beides akzeptieren,
+                // Leerzeichen bleiben erhalten.
+                let s = if v.starts_with('"') && v.ends_with('"') {
+                    serde_json::from_str::<String>(v).unwrap_or_else(|_| v.to_string())
+                } else {
+                    v.to_string()
+                };
+                let count = s.chars().count();
+                if count == 0 || count > 8 {
+                    return Err(AppError::InvalidInput(
+                        "Trennzeichen muss 1 bis 8 Zeichen lang sein.".into(),
+                    ));
+                }
+                Ok(serde_json::to_string(&s).unwrap())
+            }),
         },
     );
     m.insert(
@@ -390,7 +406,6 @@ mod tests {
             "fontFamily",
             "lineSpacing",
             "readerOpenIn",
-            "readerSidebarSide",
             "readerSidebarWidth",
             "highlightReferences",
             "directOnUniqueMatch",
@@ -406,6 +421,7 @@ mod tests {
             "autosave",
             "importPreview",
             "autoUpdateCheck",
+            "insertSuffix",
         ] {
             assert!(reg.contains_key(key), "Einstellung fehlt: {key}");
         }
@@ -424,7 +440,6 @@ mod tests {
         assert_eq!(obj["fontFamily"], "system");
         assert_eq!(obj["lineSpacing"], "normal");
         assert_eq!(obj["readerOpenIn"], "auto");
-        assert_eq!(obj["readerSidebarSide"], "right");
         assert_eq!(obj["readerSidebarWidth"], 312);
         assert_eq!(obj["highlightReferences"], true);
         assert_eq!(obj["directOnUniqueMatch"], true);
@@ -440,6 +455,7 @@ mod tests {
         assert_eq!(obj["autosave"], true);
         assert_eq!(obj["importPreview"], true);
         assert_eq!(obj["autoUpdateCheck"], true);
+        assert_eq!(obj["insertSuffix"], " ");
         // defaultCategory ist entfallen (Kategorien sind normale Tags);
         // ein Alt-Import wird nicht mehr ausgeworfen.
         assert!(obj.get("defaultCategory").is_none());
@@ -530,5 +546,12 @@ mod tests {
         let bool = reg.get("autosave").unwrap();
         assert!((bool.validate)("vielleicht").is_err());
         assert_eq!((bool.validate)("true").unwrap(), "true");
+        let suffix = reg.get("insertSuffix").unwrap();
+        assert_eq!((suffix.validate)(" ").unwrap(), "\" \"");
+        assert_eq!((suffix.validate)("\"; \"").unwrap(), "\"; \"");
+        assert_eq!((suffix.validate)("; ").unwrap(), "\"; \"");
+        assert!((suffix.validate)("").is_err());
+        assert!((suffix.validate)("123456789").is_err());
+        assert_eq!((suffix.validate)("12345678").unwrap(), "\"12345678\"");
     }
 }

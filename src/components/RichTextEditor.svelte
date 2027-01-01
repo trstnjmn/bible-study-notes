@@ -836,6 +836,37 @@
 
   function onEditorClick(e: MouseEvent): void {
     if (!view) return;
+    const removeBtn =
+      e.target instanceof Element ? e.target.closest("[data-quote-remove]") : null;
+    if (removeBtn) {
+      e.preventDefault();
+      const bq = removeBtn.closest("blockquote[data-quote-reference]");
+      if (!bq) return;
+      const pos = view.posAtDOM(bq, 0);
+      const doc = view.state.doc;
+      let from = -1;
+      let node: typeof doc.firstChild = null;
+      const resolved = doc.resolve(pos);
+      for (let depth = resolved.depth; depth > 0; depth--) {
+        if (resolved.node(depth).type === noteSchema.nodes.bibleQuote) {
+          node = resolved.node(depth);
+          from = resolved.before(depth);
+          break;
+        }
+      }
+      if (!node && resolved.nodeAfter?.type === noteSchema.nodes.bibleQuote) {
+        from = pos;
+        node = resolved.nodeAfter;
+      } else if (!node && resolved.nodeBefore?.type === noteSchema.nodes.bibleQuote) {
+        node = resolved.nodeBefore;
+        from = pos - node.nodeSize;
+      }
+      if (node && from >= 0) {
+        view.dispatch(view.state.tr.delete(from, from + node.nodeSize));
+        view.focus();
+      }
+      return;
+    }
     const target = e.target instanceof Element ? e.target.closest(".bible-ref") : null;
     if (!target) return;
     const key = target.getAttribute("data-ref-key");

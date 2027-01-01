@@ -190,10 +190,14 @@ describe("insertBibleQuote", () => {
     expect(quote!.attrs?.translation).toBe("NWT");
   });
 
-  it("führt den Cursor in den Zitatabsatz", () => {
+  it("fügt einen leeren Folgeabsatz ein und setzt den Cursor hinein", () => {
     const state = stateFromJSON(emptyDocJSON());
     const next = applyCommand(state, insertBibleQuote("Spr 3,5", "Verlass dich auf Jehova"));
-    expect(next.selection.$from.node(1).type.name).toBe("bibleQuote");
+    const json = next.doc.toJSON() as { content: { type: string }[] };
+    expect(json.content.map((n) => n.type)).toEqual(["bibleQuote", "paragraph"]);
+    expect(next.selection.$from.parent.type.name).toBe("paragraph");
+    expect(next.selection.$from.node(1).type.name).toBe("paragraph");
+    expect(next.selection.from).toBe(next.doc.content.size - 1);
     expect(next.doc.textContent).toContain("Verlass dich auf Jehova");
   });
 });
@@ -475,6 +479,33 @@ describe("DOM-Round-Trip (Task 4.1)", () => {
     );
     expect(text.marks.find((m) => m.type.name === "textBackground")?.attrs.color).toBe("yellow");
     expect(text.marks.find((m) => m.type.name === "textSize")?.attrs.size).toBe(14);
+  });
+
+  it("bibleQuote serialisiert den Entfernen-Knopf und parst ohne Caption-Text", () => {
+    const doc = noteSchema.nodeFromJSON({
+      type: "doc",
+      content: [
+        {
+          type: "bibleQuote",
+          attrs: { reference: "Ps 37:10", translation: "NWT", style: "block" },
+          content: [
+            { type: "paragraph", content: [{ type: "text", text: "Synthetischer Vers." }] },
+          ],
+        },
+      ],
+    });
+    const fragment = DOMSerializer.fromSchema(noteSchema).serializeFragment(doc.content, {
+      document,
+    });
+    const wrapper = document.createElement("div");
+    wrapper.appendChild(fragment);
+    const btn = wrapper.querySelector("button.quote-remove");
+    expect(btn).toBeTruthy();
+    expect(btn!.getAttribute("data-quote-remove")).toBe("");
+    expect(btn!.getAttribute("contenteditable")).toBe("false");
+    expect(btn!.getAttribute("aria-label")).toBe("Zitat entfernen");
+    const parsed = DOMParser.fromSchema(noteSchema).parse(wrapper);
+    expect(parsed.toJSON()).toEqual(doc.toJSON());
   });
 
   it("verwirft unplausible Style-Werte (em, url(), text-align: start)", () => {

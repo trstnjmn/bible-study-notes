@@ -46,7 +46,11 @@
   });
 
   function onKeydown(e: KeyboardEvent): void {
-    if (e.key === "Escape") setTagManagerOpen(false);
+    if (e.key === "Escape" && !busy) setTagManagerOpen(false);
+  }
+
+  function onScrimClick(e: MouseEvent): void {
+    if (e.target === e.currentTarget && !busy) setTagManagerOpen(false);
   }
 
   async function onCreate(): Promise<void> {
@@ -125,7 +129,13 @@
 <svelte:window onkeydown={onKeydown} />
 
 {#if ui.tagManagerOpen}
-  <div class="modal-scrim" data-testid="tag-manager-dialog">
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class="modal-scrim"
+    data-testid="tag-manager-dialog"
+    onclick={onScrimClick}
+  >
     <div
       class="import-modal"
       role="dialog"

@@ -75,8 +75,10 @@ export interface InsertionResult {
   missingNwt: boolean;
   /** True, wenn „Jedes Mal fragen" abgebrochen wurde (nur Referenz). */
   askedAndDeclined?: boolean;
-  /** Die eingefügte, formatierte Referenz (für UI-Tests/Statuszeile). */
+  /** Die eingefügte, formatierte Referenz ohne Trennzeichen. */
   formatted?: string;
+  /** Tatsächlich eingefügter Text inklusive konfiguriertem Trennzeichen. */
+  insertedText?: string;
 }
 
 /** Formatiert eine Referenz nach `Referenz-Format` (Kurz/Lang). */
@@ -164,25 +166,49 @@ export async function insertReference(
     if (!quoteText) missingNwt = true;
   }
 
-  // 3) Transaction: Referentext an die Selektion/das Trigger-Fragment.
+  // 3) Transaction: Referentext + konfiguriertes Trennzeichen an die
+  //    Selektion/das Trigger-Fragment. Nur beim Standard-Leerzeichen wird
+  //    ein bereits folgendes Whitespace nicht verdoppelt.
+  const rawSuffix = settings.insertSuffix;
+  const suffix =
+    typeof rawSuffix === "string" && rawSuffix.length >= 1 && rawSuffix.length <= 8
+      ? rawSuffix
+      : " ";
+  const insertionPos = options.trigger
+    ? options.trigger.to
+    : state.selection.to;
+  let nextChar = "";
+  try {
+    nextChar = state.doc.textBetween(
+      Math.min(insertionPos, state.doc.content.size),
+      Math.min(insertionPos + 1, state.doc.content.size),
+      "",
+      "\ufffc",
+    );
+  } catch {
+    nextChar = "";
+  }
+  const skipSpace =
+    suffix === " " && nextChar.length > 0 && /\s/.test(nextChar);
+  const insertedText = formatted + (skipSpace ? "" : suffix);
   let tr: Transaction = state.tr;
   let afterPos: number;
   if (options.trigger) {
     tr = tr.replaceRangeWith(
       options.trigger.from,
       options.trigger.to,
-      schema.text(formatted),
+      schema.text(insertedText),
     );
     afterPos = tr.mapping.map(options.trigger.to);
   } else if (!state.selection.empty) {
-    tr = tr.replaceSelectionWith(schema.text(formatted));
+    tr = tr.replaceSelectionWith(schema.text(insertedText));
     afterPos = tr.mapping.map(state.selection.to);
   } else {
-    tr = tr.insertText(formatted);
+    tr = tr.insertText(insertedText);
     afterPos = tr.selection.from;
   }
 
-  // 4) Optional: bibleQuote-Knoten direkt nach der Referenz.
+  // 4) Optional: bibleQuote-Knoten + leerer Folgeabsatz (Cursor darin).
   let quoteIncluded = false;
   if (quoteText && quoteType && paraType) {
     const quote = quoteType.create(
@@ -194,10 +220,18 @@ export async function insertReference(
       [paraType.create(null, [schema.text(quoteText)])],
     );
     tr.replaceRangeWith(afterPos, afterPos, quote);
-    // Cursor bleibt am Ende der Referenz (der Zitatknoten beginnt dahinter).
-    const resolved = tr.doc.resolve(afterPos);
-    if (resolved.parent.inlineContent) {
-      tr.setSelection(TextSelection.near(resolved, -1));
+    let quotePos = -1;
+    tr.doc.descendants((node, pos) => {
+      if (node === quote) {
+        quotePos = pos;
+        return false;
+      }
+      return true;
+    });
+    if (quotePos >= 0) {
+      const afterQuote = quotePos + quote.nodeSize;
+      tr.insert(afterQuote, paraType.create());
+      tr.setSelection(TextSelection.create(tr.doc, afterQuote + 1));
     }
     quoteIncluded = true;
   }
@@ -209,5 +243,6 @@ export async function insertReference(
     missingNwt,
     askedAndDeclined,
     formatted,
+    insertedText,
   };
 }

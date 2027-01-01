@@ -633,6 +633,17 @@ select.mini-select {
   margin-bottom: 11px;
   overflow: hidden;
   box-shadow: var(--shadow-soft);
+  /* Handy-Einstellungen (Task 6.2): die ganze Karte ist das Klickziel. */
+  cursor: pointer;
+  -webkit-tap-highlight-color: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.ms-card:active {
+  background: var(--panel-2);
+  transform: scale(0.995);
+}
+.ms-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .dark .ms-card {
   background: #1a201b;
@@ -1092,19 +1103,19 @@ select.mini-select {
   text-decoration: underline;
 }
 
-/* --- Telefon: Kartenkopf als Navigationsschaltfläche ------------------------- */
-.ms-head.ms-head-btn {
-  width: 100%;
-  border: 0;
-  background: transparent;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
+/* --- Telefon: Kartenkopf + Chevron innerhalb der klickbaren Karte ---------- */
+.ms-card .ms-head {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 44px;
+  padding: 10px 13px 4px;
+  pointer-events: none;
 }
-.ms-head.ms-head-btn .ms-head-chev {
+.ms-card .ms-head .ms-head-chev {
   margin-left: auto;
   color: var(--faint);
+}
+.ms-card .ms-row {
+  pointer-events: none;
 }

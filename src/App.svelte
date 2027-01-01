@@ -4,6 +4,7 @@
   import { initTheme } from "./lib/theme.svelte";
   import { initSettings } from "./lib/settings.svelte";
   import { refreshAppStatus } from "./lib/status.svelte";
+  import { applyStartupArea } from "./lib/startup";
   import { refreshNotes, refreshFolders } from "./lib/state.svelte";
   import { runAutoUpdateCheck } from "./lib/updateFlow.svelte";
   import { platform } from "./lib/platform.svelte";
@@ -28,11 +29,12 @@
     await refreshFolders();
     // Speicherstand für Import/Daten-Gruppen (Task 5.5).
     await refreshAppStatus();
+    // Erststart (#35): ohne importierte Bibel auf der Bibel-Seite starten.
+    applyStartupArea();
     // Automatischer Update-Check (Task 12.2): feuer-und-vergessen, nur
-    // unter Desktop und nur wenn die Einstellung aktiv ist; Fehler bleiben
-    // still. Unter Android gibt es keinen Update-Adapter und keinen
-    // Update-Bereich.
-    if (platform() === "desktop") {
+    // wenn die Einstellung aktiv ist; Fehler bleiben still. Läuft auch
+    // unter Android (dortiger Adapter: android-updates).
+    if (platform() === "desktop" || platform() === "android") {
       void runAutoUpdateCheck();
     }
     // Android-Zurück-Taste/Geste: die Native-Seite fragt bei jedem Tritt

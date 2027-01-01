@@ -14,7 +14,11 @@
   });
 
   function onKeydown(e: KeyboardEvent): void {
-    if (e.key === "Escape") cancelPendingNav();
+    if (e.key === "Escape" && !ui.savingDraft) cancelPendingNav();
+  }
+
+  function onScrimClick(e: MouseEvent): void {
+    if (e.target === e.currentTarget && !ui.savingDraft) cancelPendingNav();
   }
 
   async function onSave(): Promise<void> {
@@ -25,7 +29,9 @@
 <svelte:window onkeydown={onKeydown} />
 
 {#if ui.pendingNav}
-  <div class="modal-scrim" data-testid="save-guard">
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="modal-scrim" data-testid="save-guard" onclick={onScrimClick}>
     <div
       class="import-modal"
       role="dialog"

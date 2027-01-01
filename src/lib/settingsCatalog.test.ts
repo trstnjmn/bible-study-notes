@@ -32,14 +32,12 @@ describe("SETTINGS_GROUPS", () => {
     expect(total).toBe(SETTINGS_GROUPS.length);
   });
 
-  it("blendet unter Android die Updates-Gruppe aus (desktopOnly)", () => {
+  it("zeigt die Updates-Gruppe unter Android wie unter Desktop", () => {
     const sections = groupsBySection("android");
-    // Abschnitte bleiben vollständig — nur die Gruppe fehlt.
     expect(sections.map((s) => s.name)).toEqual(["Darstellung", "Inhalte", "App"]);
     const ids = sections.flatMap((s) => s.groups.map((g) => g.id));
-    expect(ids).not.toContain("updates");
-    expect(ids.length).toBe(SETTINGS_GROUPS.length - 1);
-    // Explizites „desktop“ verhält sich wie der Standard.
+    expect(ids).toContain("updates");
+    expect(ids.length).toBe(SETTINGS_GROUPS.length);
     expect(groupsBySection("desktop").flatMap((s) => s.groups.map((g) => g.id))).toContain(
       "updates",
     );
@@ -86,18 +84,13 @@ describe("searchSettings", () => {
     }
   });
 
-  it("blendet unter Android die Updates-Zeilen aus (desktopOnly-Gruppe)", () => {
-    // „Updates“ trifft auf Desktop beide Update-Zeilen.
+  it("findet die Updates-Zeilen unter Android wie unter Desktop", () => {
     const desktop = searchSettings("Updates").map((h) => h.key);
     expect(desktop).toContain("autoUpdateCheck");
     expect(desktop).toContain("manualUpdateCheck");
-    // Unter Android bleiben keine Zeilen der Updates-Gruppe übrig.
     const android = searchSettings("Updates", "android").map((h) => h.key);
-    expect(android).not.toContain("autoUpdateCheck");
-    expect(android).not.toContain("manualUpdateCheck");
-    // Andere Gruppen bleiben unberührt (GitHub steht auch im Update-Keyword,
-    // aber z. B. nicht in der Repository-Zeile… — hier direkt prüfen, dass
-    // die Über-Gruppe weiter auffindbar ist).
+    expect(android).toContain("autoUpdateCheck");
+    expect(android).toContain("manualUpdateCheck");
     expect(searchSettings("Repository", "android").map((h) => h.key)).toContain("repository");
   });
 

@@ -5,6 +5,7 @@
 //! optionalen GitHub-Update-Check und dem Browser-Übergabe-Link-out der
 //! externen Suche. Keine gebündelten JW-Inhalte.
 
+mod android_updates;
 mod backup;
 mod books;
 mod bible;
@@ -80,7 +81,9 @@ pub fn run() {
     // genutzt).
     #[cfg(mobile)]
     {
-        builder = builder.plugin(uri_bridge::init());
+        builder = builder
+            .plugin(uri_bridge::init())
+            .plugin(android_updates::init());
     }
 
     builder
@@ -132,6 +135,7 @@ pub fn run() {
             bible::bible_chapter_verse_count,
             bible::bible_chapter_verses,
             bible::bible_search,
+            bible::bible_delete,
             bible::reading_state_get,
             bible::reading_state_set,
             external::external_open_search,
@@ -150,6 +154,9 @@ pub fn run() {
             backup::markdown_export,
             export::note_export,
             platform::hide_mobile_keyboard,
+            android_updates::android_check_update,
+            android_updates::android_download_update,
+            android_updates::android_install_update,
         ])
         .run(tauri::generate_context!())
         .expect("Fehler beim Starten der App");

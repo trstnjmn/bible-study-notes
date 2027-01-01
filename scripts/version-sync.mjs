@@ -103,6 +103,48 @@ export function checkVersionSource(versionTs) {
   return errors;
 }
 
+/**
+ * Android-Versions-Prüfung: `tauri.properties` (gitignoret; die Tauri-CLI
+ * schreibt sie zur Build-Zeit aus `tauri.conf.json`) muss, falls vorhanden,
+ * zur App-Version passen — `versionName` direkt, `versionCode` nach der
+ * Tauri-Formel `major*1000000 + minor*1000 + patch`. Eine veraltete lokale
+ * Kopie (z. B. 0.3.0/3000 bei App-Version 0.5.0) ist genau die Abweichung,
+ * die diese Prüfung fangen soll. Fehlt die Datei (frischer Checkout), gilt
+ * die Prüfung als bestanden — die CLI erzeugt sie beim Android-Bau.
+ * @param {{ version: string | null, properties: string | null }} input
+ * @returns {string[]} Liste von Verstößen (leer = ok).
+ */
+export function checkAndroidProperties({ version, properties }) {
+  const errors = [];
+  if (properties == null) return errors;
+  const name =
+    /tauri\.android\.versionName\s*=\s*([^\r\n]+)/.exec(properties)?.[1]?.trim() ??
+    null;
+  const code =
+    /tauri\.android\.versionCode\s*=\s*([^\r\n]+)/.exec(properties)?.[1]?.trim() ??
+    null;
+  if (name !== version) {
+    errors.push(
+      `tauri.properties: versionName=${name ?? "fehlt"}, erwartet ${version} — ` +
+        `veraltete lokale Kopie? Die Tauri-CLI synchronisiert die Datei beim ` +
+        `Android-Bau aus tauri.conf.json.`,
+    );
+  }
+  const m = version ? /^(\d+)\.(\d+)\.(\d+)$/.exec(version) : null;
+  if (m) {
+    const expected = String(
+      Number(m[1]) * 1000000 + Number(m[2]) * 1000 + Number(m[3]),
+    );
+    if (code !== expected) {
+      errors.push(
+        `tauri.properties: versionCode=${code ?? "fehlt"}, erwartet ${expected} ` +
+          `(Formel major*1000000 + minor*1000 + patch, wie die Tauri-CLI).`,
+      );
+    }
+  }
+  return errors;
+}
+
 /** CLI-Einstieg: liest die echten Dateien und meldet Abweichungen. */
 function main() {
   const texts = {
@@ -114,17 +156,28 @@ function main() {
     join(ROOT, "src", "lib", "version.ts"),
     "utf8",
   );
+  // tauri.properties ist gitignoret — fehlt sie, überspringt die Prüfung.
+  let properties = null;
+  try {
+    properties = readFileSync(
+      join(ROOT, "src-tauri", "gen", "android", "app", "tauri.properties"),
+      "utf8",
+    );
+  } catch {
+    // Datei fehlt (frischer Checkout): Tauri-CLI erzeugt sie beim Bau.
+  }
+  const versions = extractVersions(texts);
   const mismatches = [
-    ...findMismatches(extractVersions(texts)),
+    ...findMismatches(versions),
     ...checkVersionSource(versionSrc),
+    ...checkAndroidProperties({ version: versions.packageJson, properties }),
   ];
   if (mismatches.length > 0) {
     console.error("Versions-Prüfung FEHLGESCHLAGEN:");
     for (const m of mismatches) console.error("  - " + m);
     process.exit(1);
   }
-  const v = extractVersions(texts);
-  console.log(`Versions-Prüfung bestanden: alle Stellen auf ${v.packageJson}.`);
+  console.log(`Versions-Prüfung bestanden: alle Stellen auf ${versions.packageJson}.`);
 }
 
 // Nur als CLI ausführen, wenn direkt aufgerufen (nicht bei Import in Tests).

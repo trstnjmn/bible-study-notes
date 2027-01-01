@@ -230,6 +230,7 @@ const bibleQuoteNode: NodeSpec = {
   parseDOM: [
     {
       tag: "blockquote[data-quote-reference]",
+      contentElement: ".quote-content",
       getAttrs(dom) {
         const el = dom as HTMLElement;
         return {
@@ -259,7 +260,23 @@ const bibleQuoteNode: NodeSpec = {
       // Caption + Content-Loch (0): der editierbare Zitattext folgt darunter.
       // Das Loch muss Einzelkind seines Parent-Knotens sein (renderSpec),
       // deshalb liegt es im eigenen .quote-content-Wrapper.
-      ["div", { class: "quote-ref" }, `${reference} · ${node.attrs.translation}`],
+      [
+        "div",
+        { class: "quote-ref" },
+        `${reference} · ${node.attrs.translation}`,
+        [
+          "button",
+          {
+            type: "button",
+            class: "quote-remove",
+            "data-quote-remove": "",
+            "contenteditable": "false",
+            "aria-label": "Zitat entfernen",
+            "title": "Zitat entfernen",
+          },
+          "Zitat entfernen",
+        ],
+      ],
       ["div", { class: "quote-content" }, 0],
     ];
   },
@@ -380,11 +397,10 @@ export function insertBibleQuote(
     if (dispatch) {
       const { $to } = state.selection;
       const tr = state.tr.replaceSelectionWith(quote);
-      // Cursor nah am Ende der Einfüge-Position platzieren (nächste gültige
-      // Textselektion — landet im Zitat oder im Folgeabsatz).
-      const pos = tr.mapping.map($to.pos, 1);
-      const near = TextSelection.near(tr.doc.resolve(pos), 1);
-      if (near) tr.setSelection(near);
+      const afterQuote = tr.mapping.map($to.pos, 1);
+      // Leerer Folgeabsatz, Cursor steht darin (Issue #32).
+      tr.insert(afterQuote, paraType.create());
+      tr.setSelection(TextSelection.create(tr.doc, afterQuote + 1));
       dispatch(tr);
     }
     return true;

@@ -81,6 +81,21 @@
   margin-bottom: 4px;
   user-select: none;
 }
+.ProseMirror .quote-remove {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 7px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font-size: 0.6875rem;
+  font-weight: 650;
+  cursor: pointer;
+  user-select: none;
+}
+.ProseMirror .quote-remove:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
 .ProseMirror .quote-block p {
   margin: 0;
   font-size: 0.95em;

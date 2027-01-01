@@ -48,7 +48,11 @@
   }
 
   function onKeydown(e: KeyboardEvent): void {
-    if (e.key === "Escape") closeImportDialog();
+    if (e.key === "Escape" && !importFlow.busy) closeImportDialog();
+  }
+
+  function onScrimClick(e: MouseEvent): void {
+    if (e.target === e.currentTarget && !importFlow.busy) closeImportDialog();
   }
 
   function toggleTag(tagId: string): void {
@@ -68,7 +72,9 @@
 <svelte:window onkeydown={onKeydown} />
 
 {#if open}
-  <div class="modal-scrim" data-testid="paste-dialog">
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="modal-scrim" data-testid="paste-dialog" onclick={onScrimClick}>
     <div
       class="import-modal"
       role="dialog"

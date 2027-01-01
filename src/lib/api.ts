@@ -144,7 +144,6 @@ export interface Settings {
   fontFamily: "system" | "sans" | "serif";
   lineSpacing: "eng" | "normal" | "weit";
   readerOpenIn: "auto" | "sidebar" | "popup" | "topsheet";
-  readerSidebarSide: "left" | "right";
   readerSidebarWidth: number;
   highlightReferences: boolean;
   directOnUniqueMatch: boolean;
@@ -160,6 +159,7 @@ export interface Settings {
   autosave: boolean;
   importPreview: boolean;
   autoUpdateCheck: boolean;
+  insertSuffix: string;
 }
 
 export function settingsGet(): Promise<Settings> {
@@ -368,6 +368,12 @@ export interface AppStatusInfo {
 
 export function appStatus(): Promise<AppStatusInfo> {
   return invoke("app_status");
+}
+
+/** Löscht ausschließlich Bibelverse und -metadaten (Issue #35). */
+export async function bibleDelete(): Promise<void> {
+  if (!(await isTauri())) return;
+  await invoke("bible_delete");
 }
 
 /**
