@@ -46,7 +46,14 @@
   const kind = $derived(readerSurfaceFor(layout));
 
   // --- Vers-Text der aktiven Stelle ----------------------------------------
-  let verseText = $state<string | null>(null);
+  // Mehrere Vers-Segmente („Hes 9:5, 6“) bekommen je einen eigenen Block —
+  // das Komma zählt als „und“, nicht als Spanne (Issue #41).
+  interface VerseBlock {
+    from: number;
+    to: number;
+    text: string | null;
+  }
+  let verseBlocks = $state<VerseBlock[]>([]);
   let verseLoading = $state(false);
   /** Sequenzzähler: späte Antworten alter Referenzen verwerfen. */
   let loadSeq = 0;
@@ -54,21 +61,34 @@
   $effect(() => {
     const ref = reading.reference;
     if (!reading.open || ref === null) {
-      verseText = null;
+      verseBlocks = [];
       verseLoading = false;
       return;
     }
     const seq = ++loadSeq;
-    if (ref.from === null || ref.to === null) {
+    const segs: [number, number][] | null =
+      reading.body?.verseSegments ??
+      (ref.from !== null && ref.to !== null
+        ? ([[ref.from, ref.to]] as [number, number][])
+        : null);
+    if (!segs || segs.length === 0) {
       // Nur eine Kapitel-Referenz: kein Einzelvers-Text vorhanden.
-      verseText = null;
+      verseBlocks = [];
       verseLoading = false;
       return;
     }
     verseLoading = true;
-    bibleVerseText(ref.book, ref.chapter, ref.from, ref.to).then((text) => {
+    Promise.all(
+      segs.map(([a, b]) =>
+        bibleVerseText(ref.book, ref.chapter, a, b).then((text) => ({
+          from: a,
+          to: b,
+          text,
+        })),
+      ),
+    ).then((blocks) => {
       if (seq !== loadSeq) return;
-      verseText = text;
+      verseBlocks = blocks;
       verseLoading = false;
     });
   });
@@ -138,12 +158,15 @@
   async function insertQuote(): Promise<void> {
     const ref = reading.reference;
     if (!ref) return;
-    const body: ReferenceBody = {
-      chapter: ref.chapter,
-      chapterEnd: ref.chapter,
-      verseSegments:
-        ref.from !== null && ref.to !== null ? [[ref.from, ref.to]] : null,
-    };
+    // Kompletten Körper übernehmen, sonst covert „Als Zitat einfügen“ nur
+    // den ersten Vers einer Mehrfach-Referenz („Hes 9:5, 6“, Issue #41).
+    const body: ReferenceBody =
+      reading.body ?? {
+        chapter: ref.chapter,
+        chapterEnd: ref.chapter,
+        verseSegments:
+          ref.from !== null && ref.to !== null ? [[ref.from, ref.to]] : null,
+      };
     // quoteOverride: true — der Zitat-Knoten entsteht immer; die
     // Inline-Referenz bleibt einmalig (kein Doppel).
     const result = await insertBibleReference(
@@ -370,7 +393,7 @@
     <div class="rs-verse" data-testid="reader-verse">
       {#if verseLoading}
         <p class="rs-hint" data-testid="reader-loading">Lädt …</p>
-      {:else if verseText === null}
+      {:else if verseBlocks.length === 0 || verseBlocks.every((b) => b.text === null)}
         {#if !appStatus.hasBible}
           <!-- NWT fehlt: Import-Aufforderung statt Vers-Text (Spec). -->
           <div class="rs-import" data-testid="reader-import-prompt">
@@ -393,11 +416,11 @@
           </p>
         {/if}
       {:else}
-        <p class="rs-verse-text">
-          {#if reading.reference?.from !== null && reading.reference?.from !== undefined}
-            <span class="verse-num">{reading.reference?.from}</span>
-          {/if}{verseText}
-        </p>
+        {#each verseBlocks as blk, i (i)}
+          <p class="rs-verse-text" data-testid="reader-verse-block">
+            <span class="verse-num">{blk.from}</span>{blk.text}
+          </p>
+        {/each}
       {/if}
     </div>
 
@@ -627,6 +650,10 @@
     vertical-align: 2px;
     margin-right: 4px;
   }
+  /* Mehrfachverse („9:5, 6“): Blöcke mit kleinem Abstand (Issue #41). */
+  .rs-verse-text + .rs-verse-text {
+    margin-top: 10px;
+  }
   .rs-hint {
     font-size: 0.78125rem;
     color: var(--muted);
@@ -750,10 +777,13 @@
   }
 
   /* --- Top-Sheet: Einschub von oben (Handy erzwungen, Tablet-Default) ------
-      Full-width, oben verankert, max. ~45 % Viewport mit innerem Scroll.
-      Slide-in von oben; `prefers-reduced-motion` blendet die Verschiebung
-      aus. Der Notizbereich schiebt sich per `reading.topsheetHeight` nach
-      unten nach (AppShell-Panes), das Sheet verdeckt ihn nicht. */
+      Full-width, oben verankert, max. ~45 % Viewport. Der Vers-Text scrollt
+      INNERHALB des Body, damit Kopf und „Als Zitat einfügen“-Button fixiert
+      bleiben — bei langem Zitat lag der Button sonst über dem Vers-Text
+      (Issue #42). Slide-in von oben; `prefers-reduced-motion` blendet die
+      Verschiebung aus. Der Notizbereich schiebt sich per
+      `reading.topsheetHeight` nach unten nach (AppShell-Panes), das Sheet
+      verdeckt ihn nicht. */
   .rs-topsheet {
     position: fixed;
     top: 0;
@@ -765,7 +795,7 @@
     box-shadow: 0 14px 40px rgba(25, 32, 27, 0.18);
     padding: 10px 16px 14px;
     max-height: 45vh;
-    overflow-y: auto;
+    overflow: hidden;
     animation: rs-topsheet-in 220ms ease-out;
   }
   @keyframes rs-topsheet-in {
@@ -791,7 +821,9 @@
   .rs-topsheet .rs-body {
     padding-left: 0;
     padding-right: 0;
-    overflow: visible;
+    flex: 1 1 auto;
+    min-height: 0; /* wie Popup-Sheet: Body scrollt, Footer bleibt unten */
+    overflow-y: auto;
   }
 
   /* --- Popup: Bottom-Sheet (compact) ---------------------------------------- */

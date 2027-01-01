@@ -65,7 +65,11 @@ export const reading = $state({
 export function activeRefLabel(): string {
   const ref = reading.reference;
   if (!ref) return "";
-  const body: ReferenceBody = {
+  // Liegt der komplette Körper vor (Notiz-Referenz), ihn verwenden — sonst
+  // würden Mehrfachverse („Ps 37:10, 12“, Issue #41) nur als erster
+  // Segment im Kopf stehen. `from`/`to` bleiben der Einzelvers-Fallback
+  // (Bibel-Bereich, Kapitel-only-Referenzen).
+  const body: ReferenceBody = reading.body ?? {
     chapter: ref.chapter,
     chapterEnd: ref.chapter,
     verseSegments:

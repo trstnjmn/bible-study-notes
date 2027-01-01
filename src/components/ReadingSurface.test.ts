@@ -629,3 +629,54 @@ describe("Popup-Karte verschiebbar (Task 7.1)", () => {
     expect(reopened.getAttribute("style") ?? "").not.toContain("left:");
   });
 });
+
+describe("Mehrfachverse mit Komma (Issue #41)", () => {
+  /** „Ps 37:10, 12“ — Komma zählt als „und“, nicht als Spanne. */
+  const MULTI: NoteRefEntry = {
+    book: 19,
+    body: { chapter: 37, chapterEnd: 37, verseSegments: [[10, 10], [12, 12]] },
+  };
+
+  function openMulti(): void {
+    openReference(
+      { book: 19, chapter: 37, from: 10, to: 10 },
+      { source: "note", body: MULTI.body, noteRefs: [MULTI], noteRefIndex: 0 },
+    );
+  }
+
+  it("zeigt jeden Vers der Referenz als eigenen Block", async () => {
+    verseTextMock.mockImplementation(async (_b, _c, from) =>
+      from === 10 ? "Vers zehn." : "Vers zwölf.",
+    );
+    render(ReadingSurface);
+    openMulti();
+    await screen.findByTestId("reader-surface");
+    const blocks = await screen.findAllByTestId("reader-verse-block");
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0].textContent).toContain("Vers zehn.");
+    expect(blocks[1].textContent).toContain("Vers zwölf.");
+    // Jeder Block trägt seine eigene Vers-Nummer.
+    expect(blocks[0].querySelector(".verse-num")?.textContent).toBe("10");
+    expect(blocks[1].querySelector(".verse-num")?.textContent).toBe("12");
+  });
+
+  it("zeigt den Kopf mit allen Segmenten („37:10, 12“)", async () => {
+    render(ReadingSurface);
+    openMulti();
+    await screen.findByTestId("reader-surface");
+    expect(screen.getByTestId("reader-ref").textContent).toContain("37:10, 12");
+  });
+
+  it("fügt „Als Zitat einfügen“ mit dem kompletten Körper ein", async () => {
+    render(ReadingSurface);
+    openMulti();
+    await screen.findByTestId("reader-surface");
+    await fireEvent.click(await screen.findByTestId("reader-insert-quote"));
+    await vi.waitFor(() => {
+      expect(insertMock).toHaveBeenCalledWith(
+        { book: 19, body: MULTI.body },
+        { quoteOverride: true },
+      );
+    });
+  });
+});

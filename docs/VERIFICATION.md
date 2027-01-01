@@ -313,3 +313,20 @@ Beleg-Screenshots `/tmp/opencode/cdp-*.png`, Prüf-Skript
 In-Memory-Daten (kein NWT-Import, keine Notizen aus der Datenbank); die
 Prüfung von Layout und Overlay-Dismissal ist davon unberührt, die
 Datenpfade wurden auf dem Gerät bzw. per Suite geprüft.
+
+## Nachtrag 2027-01-01 (dritter Teil): Issues #41 und #42
+
+**#41 Bibelstelle mit Komma („Hes 9:5, 6“):** Das Komma zählt als „und“.
+Die Lesefläche zeigt jetzt jeden Vers der Referenz als eigenen Block
+(`verseSegments` statt nur `segments[0]`), der Kopf führt alle Segmente
+(„… 9:5, 6“), und „Bibelstelle als Zitat einfügen“ übernimmt den kompletten
+Körper. Geprüft per Unit-Tests (`ReadingSurface.test.ts`, 3 neue Fälle);
+die Suite steht bei 776/776, svelte-check 0/0.
+
+**#42 Schwebender Button über der Bibelstelle:** Ursache war der Top-Sheet
+(Handy erzwungen / Tablet-Default): das ganze Sheet scrollte, während der
+Body `overflow: visible` hatte — bei langem Vers-Text lief der Text aus dem
+geschrumpften Body-Kasten und der (transparent hinterlegte) Footer-Button
+lag über dem Text. Der Body scrollt jetzt innerhalb des Sheets
+(`overflow-y: auto`, Sheet `overflow: hidden`) wie schon beim Popup-Sheet;
+Kopf und Button bleiben fixiert.
