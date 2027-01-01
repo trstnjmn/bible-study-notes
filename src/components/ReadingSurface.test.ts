@@ -475,7 +475,7 @@ describe("Inhalt der Lesefläche (Reading surface content)", () => {
 });
 
 describe("„Vers-Text als Zitat einfügen“", () => {
-  it("fügt den Vers-Text als Zitat über die Einfüge-Brücke ein", async () => {
+  it("fügt den Vers-Text als Zitat ein und schließt die Lesefläche (Issue #45)", async () => {
     render(ReadingSurface);
     await openPsalm37();
     await fireEvent.click(await screen.findByTestId("reader-insert-quote"));
@@ -487,10 +487,10 @@ describe("„Vers-Text als Zitat einfügen“", () => {
         },
         { quoteOverride: true },
       );
+      // Nach dem Einfügen ist die Lesefläche zu — das eingefügte Zitat
+      // in der Notiz ist die Rückmeldung, kein Toast mehr.
+      expect(screen.queryByTestId("reader-surface")).toBeNull();
     });
-    expect((await screen.findByTestId("reader-quote-feedback")).textContent).toContain(
-      "Zitat in Notiz eingefügt.",
-    );
   });
 });
 

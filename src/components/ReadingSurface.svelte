@@ -146,15 +146,6 @@
   });
 
   // --- „Vers-Text als Zitat einfügen" -----------------------------------------
-  let quoteMessage = $state<string | null>(null);
-
-  function flash(msg: string): void {
-    quoteMessage = msg;
-    window.setTimeout(() => {
-      quoteMessage = null;
-    }, 2600);
-  }
-
   async function insertQuote(): Promise<void> {
     const ref = reading.reference;
     if (!ref) return;
@@ -174,11 +165,9 @@
       { quoteOverride: true },
     );
     if (!result.ok) return;
-    flash(
-      result.missingNwt
-        ? "NWT fehlt — nur die Referenz wurde eingefügt."
-        : "Zitat in Notiz eingefügt.",
-    );
+    // Nach dem Einfügen schließt die Lesefläche (Issue #45) — das
+    // eingefügte Zitat in der Notiz ist selbst die Rückmeldung.
+    closeReader();
   }
 
   function gotoSettings(): void {
@@ -448,12 +437,6 @@
       onclick={() => void insertQuote()}>Bibelstelle als Zitat einfügen</button
     >
   </footer>
-
-  {#if quoteMessage}
-    <div class="rs-toast" data-testid="reader-quote-feedback" role="status">
-      {quoteMessage}
-    </div>
-  {/if}
 {/snippet}
 
 {#if reading.open && reading.reference !== null}
@@ -727,23 +710,6 @@
     background: var(--accent);
     color: #fff;
     box-shadow: 0 4px 12px rgba(47, 107, 79, 0.25);
-  }
-
-  .rs-toast {
-    position: absolute;
-    left: 50%;
-    bottom: 76px;
-    transform: translateX(-50%);
-    background: var(--text);
-    color: var(--bg);
-    font-size: 0.71875rem;
-    font-weight: 650;
-    padding: 7px 13px;
-    border-radius: 999px;
-    box-shadow: var(--shadow);
-    white-space: nowrap;
-    pointer-events: none;
-    z-index: 2;
   }
 
   /* --- Sidebar: Spalte im Layout (AppShell setzt das Rastergebiet) --------- */

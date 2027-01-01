@@ -330,3 +330,11 @@ geschrumpften Body-Kasten und der (transparent hinterlegte) Footer-Button
 lag über dem Text. Der Body scrollt jetzt innerhalb des Sheets
 (`overflow-y: auto`, Sheet `overflow: hidden`) wie schon beim Popup-Sheet;
 Kopf und Button bleiben fixiert.
+
+## Nachtrag 2027-01-01 (vierter Teil): Issue #45
+
+**Popup schließen nach „Bibelstelle als Zitat einfügen“:** Nach erfolgreichem
+Einfügen schließt die Lesefläche jetzt sofort (`closeReader()`); der
+Bestätigungs-Toast („Zitat in Notiz eingefügt.“) entfällt — das eingefügte
+Zitat in der Notiz ist selbst die Rückmeldung. Geprüft per Unit-Test
+(`ReadingSurface.test.ts`); Suite 776/776, svelte-check 0/0.
