@@ -42,6 +42,7 @@ See proposal.md — Why. Current state that shapes the approach:
   personal use; a CI release asset can come later — see Open Questions).
 - No iOS/Mac work (separate changes), no folder picker.
 - No changes to the desktop update flow, data format, or release pipeline.
+  (Android updates are added separately in `address-feedback-round-3`.)
 
 ## Decisions
 
@@ -63,7 +64,9 @@ version updates to Tauri trivial.
 registration in `lib.rs` becomes: opener + dialog + uri-bridge always,
 updater + process only under `#[cfg(desktop)]`. This is required, not
 cosmetic: both plugins declare Android support "none" and would not be
-meaningful (updater) or compilable/usable (process relaunch).
+meaningful (updater) or compilable/usable (process relaunch). Android gets
+its own update flow via GitHub releases and the system installer in
+`address-feedback-round-3` (`android-updates`), not via these plugins.
 
 *Alternative:* platform config overlays (`tauri.android.conf.json`) —
 rejected, plugin registration lives in code, not config. The
@@ -99,8 +102,9 @@ the Tauri plugin lifecycle, more fragile); `tauri-plugin-fs` — rejected
 ### 4. Frontend platform detection via a Rust command
 
 New command `platform_kind() → "desktop" | "android"` from a
-`#[cfg]`-gated constant. `App.svelte` registers `tauriUpdatesAdapter()`
-only on `"desktop"`; the update settings section renders only there.
+`#[cfg]`-gated constant. `App.svelte` registers the desktop
+`tauriUpdatesAdapter()` only on `"desktop"`; the Android adapter and update
+section visibility are specified in `address-feedback-round-3`.
 Rust-returned values keep tests deterministic (mock the command in
 vitest, as with every other invoke).
 
@@ -117,7 +121,8 @@ and falls back to debug signing when unset — no secrets in the repo, and
 `tauri android build` works unchanged for the developer loop.
 
 *Alternative:* Play/AAB + store updates — rejected for v1 (personal
-sideloading; the updater plugin has no Android support anyway).
+sideloading; the updater plugin has no Android support anyway; in-app
+Android updates arrive separately via GitHub release APK + system installer).
 
 ### 6. Install and test loop
 

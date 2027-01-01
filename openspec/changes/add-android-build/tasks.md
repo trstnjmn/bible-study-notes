@@ -9,7 +9,7 @@
 
 - [x] 2.1 `tauri-plugin-updater` und `tauri-plugin-process` in `lib.rs` hinter `#[cfg(desktop)]` registrieren; verify: `cargo test` grün, Desktop-Build unverändert, Android-Build kompiliert ohne die beiden Plugins
 - [x] 2.2 Rust-Befehl `platform_kind()` mit cfg-basiertem Rückgabewert (`"desktop"` | `"android"`) registrieren; verify: Rust-Test liefert auf Desktop `"desktop"`, Befehl ist in der Invoke-Liste
-- [x] 2.3 `App.svelte` registriert den Update-Adapter nur bei `platform_kind() === "desktop"`; Einstellungsseite blendet den Update-Bereich unter Android aus; verify: vitest-Test mit gemocktem `platform_kind` (Adapter nur auf Desktop registriert, Update-Bereich auf Android unsichtbar), bestehende Update-Tests bleiben grün
+- [x] 2.3 `App.svelte` registriert den Desktop-Update-Adapter nur bei `platform_kind() === "desktop"` (Android-Update-Weg folgt in `address-feedback-round-3`/`android-updates`); verify: vitest-Test mit gemocktem `platform_kind` (Desktop-Adapter nur auf Desktop registriert), bestehende Update-Tests bleiben grün
 
 ## 3. URI-Brücke für `content://`-Dateien
 
@@ -25,7 +25,7 @@
 
 ## 5. Abnahme auf dem Gerät
 
-- [ ] 5.1 Manuelle Ablauf-Checkliste auf dem Pixel 4a: Notizen anlegen/bearbeiten/löschen + Neustart-Persistenz, Tags/Kategorien, Suche, Editor mit Softkeyboard (Textposition sichtbar), NWT-Import → Bibellesen + Referenzen, MWB-Import (incl. bereits importierter Wochen, Issue-#13-Verhalten), Einstellungen ohne Update-Bereich, Dunkelmodus, Backup-Export/Import; verify: alle Punkte bestanden oder als bekannten Limitation dokumentiert
+- [ ] 5.1 Manuelle Ablauf-Checkliste auf dem Pixel 4a: Notizen anlegen/bearbeiten/löschen + Neustart-Persistenz, Tags/Kategorien, Suche, Editor mit Softkeyboard (Textposition sichtbar), NWT-Import → Bibellesen + Referenzen, MWB-Import (incl. bereits importierter Wochen, Issue-#13-Verhalten), Einstellungen (Update-Bereich unter Android: siehe `address-feedback-round-3`/`android-updates`), Dunkelmodus, Backup-Export/Import; verify: alle Punkte bestanden oder als bekannten Limitation dokumentiert
 - [ ] 5.2 Nutzerin bestätigt die Bedienung auf dem Gerät (Kernfunktion + angenehme Bedienung); verify: explizite Bestätigung liegt vor
 
 ## 6. Doku und Abschluss

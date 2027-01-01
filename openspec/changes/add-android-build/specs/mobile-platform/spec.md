@@ -49,14 +49,16 @@ format.
 
 ### Requirement: Desktop-only plugins are excluded on Android
 The app SHALL NOT register `tauri-plugin-updater` or `tauri-plugin-process`
-on Android. The update check SHALL NOT run on Android, and the update
-section SHALL be hidden there. All other features SHALL remain available:
-notes CRUD, rich-text editor, tags/categories, search, Bible reading with
-NWT import and reference engine, MWB import, settings, and backup.
+on Android, and the desktop update check SHALL NOT run there. Android's own
+update flow via GitHub releases and the system installer is specified in
+the `android-updates` capability of change `address-feedback-round-3`. All
+other features SHALL remain available: notes CRUD, rich-text editor,
+tags/categories, search, Bible reading with NWT import and reference
+engine, MWB import, settings, and backup.
 
-#### Scenario: Settings on Android
-- **WHEN** the user opens the settings on Android
-- **THEN** no update section or update status is shown
+#### Scenario: Desktop updater plugins stay desktop-only
+- **WHEN** the app runs on Android
+- **THEN** neither `tauri-plugin-updater` nor `tauri-plugin-process` is registered
 
 #### Scenario: Core features on Android
 - **WHEN** the user creates, edits, tags, and deletes a note on Android and restarts the app
