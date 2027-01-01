@@ -201,6 +201,28 @@ jobs:
           "$BUILD_TOOLS/apksigner" verify --print-certs \
             src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
 
+      - name: APK-Version prüfen (versionCode aus dem Tag ableiten)
+        run: |
+          # Die Tauri-CLI leitet versionCode aus der tauri.conf.json-Version
+          # ab (Formel: major*1000000 + minor*1000 + patch) und schreibt sie
+          # in tauri.properties; damit die Codes pro Release monoton steigen.
+          # Der Schritt prüft nach dem Bau, dass das APK genau die aus dem
+          # Tag abgeleitete Nummer trägt — ein niedrigerer Code würde von
+          # Geräten mit höherer Installation abgelehnt.
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          APK="src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk"
+          BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK")"
+          VER="${GITHUB_REF_NAME#v}"
+          IFS=. read -r MAJOR MINOR PATCH <<< "$VER"
+          EXPECTED=$((10#$MAJOR * 1000000 + 10#$MINOR * 1000 + 10#$PATCH))
+          ACTUAL_CODE="$(echo "$BADGING" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")"
+          ACTUAL_NAME="$(echo "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")"
+          if [ "$ACTUAL_NAME" != "$VER" ] || [ "$ACTUAL_CODE" != "$EXPECTED" ]; then
+            echo "APK-Version passt nicht zum Tag $VER: erwartet versionName $VER (versionCode $EXPECTED), gefunden $ACTUAL_NAME (versionCode $ACTUAL_CODE)." >&2
+            exit 1
+          fi
+          echo "APK-Version ok: $ACTUAL_NAME (versionCode $ACTUAL_CODE)."
+
       - name: "APK benennen und an die GitHub-Release anhängen"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

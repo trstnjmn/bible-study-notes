@@ -151,6 +151,37 @@ JAVA_HOME=/usr/lib/jvm/java-17-temurin-jdk ANDROID_HOME=~/Android/Sdk \
   sh -c 'cd src-tauri/gen/android && ./gradlew :app:compileUniversalDebugKotlin'
 ```
 
+### In-App-Updates auf Android
+
+Die App prüft auf Android selbst nach Updates (Einstellungen → Updates;
+derselbe Auto-Check wie am Desktop) und lädt das neue APK in den
+App-Cache (`cacheDir/updates/update-<version>.apk`, erst `.part`, dann
+umbenannt). Der Update-Weg läuft über Rust (`android_updates.rs`) und das
+Kotlin-Plugin `UpdatesPlugin` (`gen/android/.../UpdatesPlugin.kt`):
+
+- **Asset-Auswahl:** erwartet wird exakt `Bible.Study.Notes_<version>_universal.apk`
+  (productName „Bible Study Notes" mit Punkten, dazu Version und Ziel) —
+  kein anderer Treffer auf `_universal.apk` wird eingezogen.
+- **Prüfung:** Größe und optional der SHA-256-Digest aus dem Release-Asset
+  werden vor der Installation geprüft; nur HTTPS-Links von GitHub-Domains.
+- **Installation:** der System-Installer wird über einen FileProvider
+  (`de.trstnjmn.biblestudynotes.fileprovider`) geöffnet; dafür ist
+  `REQUEST_INSTALL_PACKAGES` nötig — fehlt die Berechtigung, zeigt die
+  Update-Seite einen „Berechtigung öffnen"-Knopf und nach der Installation
+  einen „Erneut installieren"-Knopf.
+
+### versionCode und versionName
+
+Die Tauri-CLI leitet beim Android-Bau `tauri.properties`
+(`src-tauri/gen/android/app/tauri.properties`, gitignoret) aus der
+`tauri.conf.json` ab: `versionName` = App-Version, `versionCode` nach der
+Formel **`major*1000000 + minor*1000 + patch`** (0.5.0 → 5000). Damit die
+Codes pro Release monoton steigen, prüft der Android-Job nach dem Bau mit
+`aapt dump badging`, dass das APK genau die aus dem Tag abgeleitete
+Nummer trägt — ein niedrigerer Code würde von Geräten mit höherer
+Installation abgelehnt. `npm run check:version` prüft zusätzlich die
+lokale (falls vorhandene) `tauri.properties` gegen die App-Version.
+
 ### Launcher-Icon
 
 Die Android-Launcher-Icons liegen unter `src-tauri/icons/android/` — mit
